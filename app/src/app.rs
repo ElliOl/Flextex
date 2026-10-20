@@ -9,6 +9,8 @@ use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+mod panel;
+
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
     Preview,
@@ -36,6 +38,8 @@ struct PhotoView {
     w: usize,
     h: usize,
     path: PathBuf,
+    /// the photo as shown (sRGB), for the white-point picker
+    thumb: image::RgbImage,
 }
 
 pub struct App {
@@ -78,6 +82,7 @@ pub struct App {
     hsl_mode: usize, // 0 hue, 1 saturation, 2 luminance (Colour adjust panel)
     focus_grade: bool, // autotest: scroll to and open the Colour adjust panel
     focus_repeat: bool, // autotest: scroll to the Repeat panel
+    focus_advanced: bool, // autotest: open the Advanced section and its parts
     /// flat tiling swatch on the Photo & crop tab, and its zoom: (tiles across, top-left in tile
     /// units); None = fit (3 x 3 for a tile, 2 x 2 for a large texture)
     flat_tex: Option<FlatTiles>,
@@ -94,6 +99,12 @@ pub struct App {
     /// themselves (then the guess is only offered, never applied)
     guess: Option<crate::detect::Guess>,
     kind_user_set: bool,
+    /// tab the side panel last saw, to open/close the sections that belong to a tab
+    panel_tab: Tab,
+    /// next click on the photo sets the white point
+    picking_wb: bool,
+    /// hex colour field while it's being typed
+    hex_buf: String,
 }
 
 /// Everything the user can change, for undo/redo (preview pixel size excluded).
@@ -142,9 +153,10 @@ impl App {
             status: "Open a close-up photo of a material to begin.".into(),
             name: "material".into(), res: 2048, opt_png: true, opt_u3m: true, opt_glb: true, opt_mtlx: true,
             opt_disp: false, exporting: false, last_export: None, pending_path: None, autotest: None,
-            shots: vec![], pending_multi: vec![], ps_depth_applied: false, kind_applied: Kind::Leather, hsl_mode: 1, focus_grade: false, focus_repeat: false, flat_tex: None, flat_view: None, flat_sw_w: 0.0, flat_dirty: false, flat_edges: true,
+            shots: vec![], pending_multi: vec![], ps_depth_applied: false, kind_applied: Kind::Leather, hsl_mode: 1, focus_grade: false, focus_repeat: false, focus_advanced: false, flat_tex: None, flat_view: None, flat_sw_w: 0.0, flat_dirty: false, flat_edges: true,
             last_render_req: std::time::Instant::now(), last_render_recv: std::time::Instant::now(),
             history: vec![], hist_idx: 0, guess: None, kind_user_set: false,
+            panel_tab: Tab::Preview, picking_wb: false, hex_buf: String::new(),
         }
     }
 
@@ -280,7 +292,6 @@ impl App {
                 self.view.lighting = Lighting::Studio;
                 self.p.grade = crate::grade::Grade::default();
                 self.p.grade.saturation = 0.5;
-                self.p.grade.vibrance = 0.4;
                 self.p.grade.bands[3].hue = -25.0;
                 self.p.grade.contrast = 0.2;
                 self.focus_grade = true;
@@ -335,6 +346,34 @@ impl App {
                 self.request_process();
             }
             s if s == 26 + 2 * AUTOTEST_SCENES.len() => shot("17_photo_procedural.png"),
+            s if s == 27 + 2 * AUTOTEST_SCENES.len() => {
+                // panel per type: wood with the photo's own colour, white balanced, lacquer on, Advanced open
+                self.tab = Tab::Preview;
+                self.p.repeat = RepeatMode::Tile;
+                self.focus_repeat = false;
+                self.kind = Kind::Wood;
+                self.reset_material();
+                self.p.color = None;
+                self.p.wb = crate::pipeline::wb_gains([0.20, 0.22, 0.17]);
+                self.m.coat_weight = 0.4;
+                self.p.ao = 0.2;
+                self.focus_advanced = true;
+                self.request_process();
+            }
+            s if s == 28 + 2 * AUTOTEST_SCENES.len() => shot("18_wood_photo_advanced.png"),
+            s if s == 29 + 2 * AUTOTEST_SCENES.len() => {
+                self.focus_advanced = false;
+                self.kind = Kind::CarPaint;
+                self.reset_material();
+                self.request_process();
+            }
+            s if s == 30 + 2 * AUTOTEST_SCENES.len() => shot("19_carpaint_panel.png"),
+            s if s == 31 + 2 * AUTOTEST_SCENES.len() => {
+                self.kind = Kind::Emissive;
+                self.reset_material();
+                self.request_process();
+            }
+            s if s == 32 + 2 * AUTOTEST_SCENES.len() => shot("20_emissive_panel.png"),
             _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         }
         if let Some(at) = &mut self.autotest {
@@ -567,7 +606,9 @@ impl App {
                     let ci = ColorImage::from_rgb([thumb.width() as usize, thumb.height() as usize], thumb.as_raw());
                     let tex = ctx.load_texture("photo", ci, TextureOptions::LINEAR);
                     let path = self.pending_path.take().unwrap_or_default();
-                    self.photo = Some(PhotoView { tex, w, h, path });
+                    self.photo = Some(PhotoView { tex, w, h, path, thumb });
+                    self.p.wb = [1.0; 3];
+                    self.picking_wb = false;
                     self.shots = shots.into_iter().enumerate().map(|(i, s)| {
                         let ci = ColorImage::from_rgb([s.thumb.width() as usize, s.thumb.height() as usize], s.thumb.as_raw());
                         ShotView { name: s.name, tex: ctx.load_texture(format!("shot{i}"), ci, TextureOptions::LINEAR), shift: s.shift, align_fit: s.align_fit }
@@ -832,15 +873,12 @@ impl App {
         egui::Window::new("New material").collapsible(false).resizable(false)
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                ui.label("A few questions so the defaults fit. Everything can be changed later in the side panel.");
-                ui.add_space(8.0);
                 ui.strong("What is it?");
                 changed |= self.kind_combo(ui, true);
                 changed |= self.guess_ui(ui);
-                ui.label(egui::RichText::new(self.kind.hint()).weak());
                 ui.add_space(8.0);
-                ui.strong("What colour is it really?");
-                changed |= self.color_ui(ui);
+                ui.strong("Colour");
+                changed |= self.colour_source_ui(ui);
                 ui.add_space(8.0);
                 ui.strong("How big are the features?");
                 changed |= self.scale_ui(ui);
@@ -865,11 +903,11 @@ impl App {
     /// setup, before anything is tuned); otherwise the type changes and settings are kept.
     fn kind_combo(&mut self, ui: &mut egui::Ui, apply: bool) -> bool {
         let before = self.kind;
-        egui::ComboBox::from_id_salt("kind").width(260.0).selected_text(self.kind.label()).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt("kind").width(240.0).selected_text(self.kind.label()).show_ui(ui, |ui| {
             for k in Kind::ALL {
-                ui.selectable_value(&mut self.kind, k, k.label());
+                ui.selectable_value(&mut self.kind, k, k.label()).on_hover_text(k.hint());
             }
-        });
+        }).response.on_hover_text(self.kind.hint());
         if self.kind != before {
             self.kind_user_set = true;
         }
@@ -914,222 +952,28 @@ impl App {
     /// Keeps colour, emission colour, scale, crop and light choices; with a multi-light capture
     /// the measured depth is kept too.
     fn reset_material(&mut self) {
-        let keep_color = self.p.color;
-        let keep_emis = self.m.emission_color;
-        let keep_scale = (self.p.grain_mm, self.p.crop_mm);
-        material::apply_kind(self.kind, &mut self.p, &mut self.m);
-        self.p.color = keep_color;
-        self.m.emission_color = keep_emis;
-        (self.p.grain_mm, self.p.crop_mm) = keep_scale;
-        if let Some(ps) = &self.info.ps {
-            if ps.measured_depth_mm > 0.0 {
-                self.m.depth_mm = ps.measured_depth_mm.clamp(0.005, 5.0);
-            }
-        }
+        (self.p, self.m) = self.defaults_for(self.kind);
         self.kind_applied = self.kind;
     }
 
-    fn color_ui(&mut self, ui: &mut egui::Ui) -> bool {
-        let mut changed = false;
-        let mut custom = self.p.color.is_some();
-        ui.horizontal(|ui| {
-            changed |= ui.radio_value(&mut custom, false, "Use the photo's colour").changed();
-            changed |= ui.radio_value(&mut custom, true, "I know it:").changed();
-            if custom {
-                let mut c = self.p.color.unwrap_or([156, 175, 136]);
-                if ui.color_edit_button_srgb(&mut c).changed() {
-                    changed = true;
-                }
-                let mut hex = format!("{:02X}{:02X}{:02X}", c[0], c[1], c[2]);
-                let r = ui.add(egui::TextEdit::singleline(&mut hex).desired_width(96.0).char_limit(7).font(egui::TextStyle::Monospace));
-                if r.changed() {
-                    if let Some(v) = parse_hex(&hex) {
-                        c = v;
-                        changed = true;
-                    }
-                }
-                self.p.color = Some(c);
-            } else {
-                self.p.color = None;
-            }
-        });
-        ui.label(egui::RichText::new("Phone photos shift colour; typing the real value is more faithful.").weak().small());
-        changed
-    }
-
-    fn scale_ui(&mut self, ui: &mut egui::Ui) -> bool {
-        let mut changed = false;
-        ui.horizontal(|ui| {
-            changed |= ui.radio_value(&mut self.p.scale_mode, ScaleMode::GrainSize, "Grain / feature size").changed();
-            changed |= ui.radio_value(&mut self.p.scale_mode, ScaleMode::CropWidth, "Width of crop").changed();
-        });
-        match self.p.scale_mode {
-            ScaleMode::GrainSize => {
-                changed |= ui.add(egui::DragValue::new(&mut self.p.grain_mm).range(0.05..=50.0).speed(0.02).suffix(" mm"))
-                    .on_hover_text("Typical size of one bump / cell / thread in the texture").changed();
-            }
-            ScaleMode::CropWidth => {
-                changed |= ui.add(egui::DragValue::new(&mut self.p.crop_mm).range(1.0..=2000.0).speed(0.5).suffix(" mm"))
-                    .on_hover_text("Real width of the square shown on the Photo & crop tab (measure with a ruler in frame)").changed();
+    /// The current settings with `kind`'s defaults loaded, the way Reset does it.
+    fn defaults_for(&self, kind: Kind) -> (Params, Props) {
+        let (mut p, mut m) = (self.p.clone(), self.m.clone());
+        material::apply_kind(kind, &mut p, &mut m);
+        p.color = self.p.color;
+        m.emission_color = self.m.emission_color;
+        (p.grain_mm, p.crop_mm) = (self.p.grain_mm, self.p.crop_mm);
+        if let Some(ps) = &self.info.ps {
+            if ps.measured_depth_mm > 0.0 {
+                m.depth_mm = ps.measured_depth_mm.clamp(0.005, 5.0);
             }
         }
-        if self.info.tile_mm > 0.0 {
-            ui.label(egui::RichText::new(format!("One texture tile ≈ {:.1} mm", self.info.tile_mm)).weak());
-        }
-        changed
-    }
-
-    /// Side panel. Returns (needs reprocess, needs re-render).
-    fn controls(&mut self, ui: &mut egui::Ui) -> (bool, bool) {
-        let mut pr = false;
-        let mut rr = false;
-        ui.add_space(4.0);
-        egui::CollapsingHeader::new("Material").default_open(true).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                self.kind_combo(ui, false);
-                let stale = self.kind != self.kind_applied;
-                let label = if stale { egui::RichText::new(format!("{}  Reset", icons::ROTATE_CCW)).strong() } else { egui::RichText::new(format!("{}  Reset", icons::ROTATE_CCW)) };
-                let tip = format!(
-                    "Load the {} defaults: roughness, depth, metalness, coat, sheen, transmission, subsurface, emission and colour detail.\nKeeps your colour, scale, crop and light. Undo (Cmd+Z / Ctrl+Z) brings your settings back.",
-                    self.kind.label());
-                if ui.button(label).on_hover_text(tip).clicked() {
-                    self.reset_material();
-                    pr = true;
-                }
-            });
-            ui.label(egui::RichText::new(self.kind.hint()).weak());
-            if self.kind != self.kind_applied {
-                ui.label(egui::RichText::new(format!("{}  Settings are still tuned for {}. Press Reset to load {} defaults.",
-                    icons::TRIANGLE_ALERT, self.kind_applied.label(), self.kind.label())).small().color(Color32::from_rgb(230, 190, 90)));
-            }
-            ui.add_space(4.0);
-            pr |= self.color_ui(ui);
-        });
-        egui::CollapsingHeader::new("Scale").default_open(true).show(ui, |ui| {
-            pr |= self.scale_ui(ui);
-        });
-        if self.focus_repeat {
-            ui.scroll_to_cursor(Some(egui::Align::Min));
-        }
-        egui::CollapsingHeader::new("Repeat & crop").default_open(true).show(ui, |ui| {
-            pr |= self.repeat_ui(ui);
-        });
-        egui::CollapsingHeader::new("Surface relief").default_open(true).show(ui, |ui| {
-            pr |= ui.add(egui::Slider::new(&mut self.m.depth_mm, 0.005..=5.0).logarithmic(true).text("Depth (mm)"))
-                .on_hover_text("Peak-to-valley height of the texture. Drives the normal map strength and the height/displacement export.").changed();
-            if self.info.rms_tilt_deg > 0.0 {
-                ui.label(egui::RichText::new(format!("average slope {:.1}°", self.info.rms_tilt_deg)).weak());
-            }
-            pr |= ui.checkbox(&mut self.p.flip_height, format!("{}  Flip bumps and dents", icons::FLIP_VERTICAL_2)).changed();
-            ui.collapsing("Recovery (advanced)", |ui| {
-                pr |= slider(ui, "Directional shading", &mut self.p.sfs_mix, 0.0..=1.0,
-                    "How much to trust shape-from-shading along the light vs. 'dark = low'.");
-                pr |= slider(ui, "Isotropy", &mut self.p.iso, 0.0..=1.0,
-                    "Even out detail across directions. Lower for directional textures (weaves, brushed metal, wood).");
-                pr |= slider(ui, "Regularisation", &mut self.p.sfs_reg, 0.02..=1.0, "Higher = fewer streaks, softer relief.");
-                pr |= slider(ui, "Denoise (px)", &mut self.p.denoise, 0.0..=4.0, "Blur before recovering height. Raise for noisy photos.");
-            });
-        });
-        if !self.shots.is_empty() {
-            egui::CollapsingHeader::new("Lights (multi-light capture)").default_open(true).show(ui, |ui| {
-                pr |= self.lights_ui(ui);
-            });
-        } else {
-        egui::CollapsingHeader::new("Light in the photo").default_open(false).show(ui, |ui| {
-            ui.label(format!(
-                "Detected: light from {:.0}°{}",
-                self.info.light_from_deg,
-                if self.info.detected_light_known { "" } else { " (side uncertain)" }
-            ));
-            let mut ov = self.p.light_override.is_some();
-            if ui.checkbox(&mut ov, "Override").changed() {
-                self.p.light_override = if ov { Some(self.info.light_from_deg) } else { None };
-                pr = true;
-            }
-            if let Some(a) = &mut self.p.light_override {
-                pr |= ui.add(egui::Slider::new(a, 0.0..=360.0).suffix("°").text("from")).changed();
-                ui.label(egui::RichText::new("0° = from the right, 90° = from the bottom (image coords).").weak().small());
-            }
-            ui.label(egui::RichText::new(format!(
-                "Re-render match with photo: {:.2}  ·  directional shading {:.2}  ·  grain {:.1} px  ·  tile {} px from a {} px crop",
-                self.info.match_corr, self.info.aniso, self.info.period_px, self.info.t, self.info.crop_px)).weak().small());
-        });
-        }
-        egui::CollapsingHeader::new("Finish").default_open(true).show(ui, |ui| {
-            pr |= slider(ui, "Roughness on peaks", &mut self.p.rough_peak, 0.0..=1.0, "");
-            pr |= slider(ui, "Roughness in crevices", &mut self.p.rough_crevice, 0.0..=1.0, "");
-            rr |= slider(ui, "Metalness", &mut self.m.metalness, 0.0..=1.0, "1 for metals and anodized; 0 for paint, plastic, fabric.");
-            rr |= slider(ui, "Specular", &mut self.m.specular_weight, 0.0..=1.0, "");
-            rr |= slider(ui, "IOR", &mut self.m.ior, 1.0..=2.5, "1.5 plastic/glass, 1.33 water, 1.6 car clear coat");
-            rr |= slider(ui, "Clear coat", &mut self.m.coat_weight, 0.0..=1.0, "Lacquer / glaze / car-paint clear layer");
-            rr |= slider(ui, "Coat roughness", &mut self.m.coat_roughness, 0.0..=1.0, "");
-            rr |= slider(ui, "Sheen", &mut self.m.sheen_weight, 0.0..=1.0, "Soft rim from fibres (fabric, velvet)");
-            rr |= slider(ui, "Sheen roughness", &mut self.m.sheen_roughness, 0.0..=1.0, "");
-        });
-        egui::CollapsingHeader::new("Light transport").default_open(false).show(ui, |ui| {
-            rr |= slider(ui, "Transmission (clear)", &mut self.m.transmission_weight, 0.0..=1.0, "See-through: glass, clear plastic. Base colour tints it.");
-            rr |= slider(ui, "Subsurface (translucent)", &mut self.m.subsurface_weight, 0.0..=1.0, "Light scatters inside: frosted plastic, wax, skin, paper.");
-            rr |= ui.add(egui::Slider::new(&mut self.m.subsurface_radius_mm, 0.05..=20.0).logarithmic(true).text("Scatter distance (mm)")).changed();
-            rr |= ui.add(egui::Slider::new(&mut self.m.emission_strength, 0.0..=20.0).logarithmic(true).text("Emission")).changed();
-            ui.horizontal(|ui| {
-                ui.label("Emission colour");
-                rr |= ui.color_edit_button_srgb(&mut self.m.emission_color).changed();
-                rr |= ui.checkbox(&mut self.m.emission_textured, "× texture").changed();
-            });
-        });
-        egui::CollapsingHeader::new("Colour detail").default_open(false).show(ui, |ui| {
-            pr |= slider(ui, "Tone from relief", &mut self.p.tone_from_height, 0.0..=1.0, "Lighter peaks, darker crevices in the base colour");
-            pr |= slider(ui, "Photo colour variation", &mut self.p.photo_color_var, 0.0..=1.0, "0 = flat colour, 1 = keep the photo's own colour variation (wood, stone)");
-            pr |= slider(ui, "Ambient occlusion", &mut self.p.ao, 0.0..=1.0, "");
-        });
-        if self.focus_grade {
-            ui.scroll_to_cursor(Some(egui::Align::Min));
-        }
-        egui::CollapsingHeader::new("Colour adjust").default_open(false)
-            .open(if self.focus_grade { Some(true) } else { None }).show(ui, |ui| {
-            pr |= self.grade_ui(ui);
-        });
-        ui.separator();
-        ui.heading("Export");
-        ui.horizontal(|ui| {
-            ui.label("Name");
-            ui.text_edit_singleline(&mut self.name);
-        });
-        ui.horizontal(|ui| {
-            ui.label("Resolution");
-            let options: &[usize] = if self.p.synthesized() { &[2048, 4096, 8192] } else { &[1024, 2048, 4096] };
-            for &r in options {
-                ui.selectable_value(&mut self.res, r, format!("{r}"));
-            }
-            if !options.contains(&self.res) {
-                self.res = options[1];
-            }
-        });
-        ui.checkbox(&mut self.opt_u3m, format!("U3M (KeyShot {} Import Material)", icons::CHEVRON_RIGHT));
-        ui.indent("disp", |ui| {
-            ui.add_enabled(self.opt_u3m, egui::Checkbox::new(&mut self.opt_disp, "include displacement"));
-        });
-        ui.checkbox(&mut self.opt_png, "PNG texture set (Material Graph)");
-        ui.checkbox(&mut self.opt_glb, format!("glTF .glb (KeyShot {} Import, other apps)", icons::CHEVRON_RIGHT));
-        ui.checkbox(&mut self.opt_mtlx, "MaterialX / OpenPBR (.mtlx)");
-        let can = self.maps.is_some() && !self.exporting;
-        if ui.add_enabled(can, egui::Button::new(format!("{}  Export…", icons::DOWNLOAD))).clicked() {
-            self.export();
-        }
-        if let Some(d) = &self.last_export {
-            if ui.link(format!("Show {}", d.display())).clicked() {
-                reveal(d);
-            }
-        }
-        if self.m.emission_strength > 0.0 && self.opt_u3m {
-            ui.label(egui::RichText::new(format!("{}  U3M has no emission; use the .glb or .mtlx for glow.", icons::TRIANGLE_ALERT)).weak().small());
-        }
-        (pr, rr)
+        (p, m)
     }
 
     /// Viewport. Returns (needs reprocess, needs re-render).
     fn preview_ui(&mut self, ui: &mut egui::Ui) -> (bool, bool) {
-        let mut pr = false;
+        let pr = false;
         let mut rr = false;
         ui.horizontal_wrapped(|ui| {
             rr |= ui.selectable_value(&mut self.view.shape, Shape::Sphere, "Sphere").changed();
@@ -1139,25 +983,12 @@ impl App {
             rr |= ui.add(egui::Slider::new(&mut self.view.object_mm, 5.0..=1000.0).logarithmic(true).text(label))
                 .on_hover_text("Size of the preview object only. Doesn't change the exported material.").changed();
             ui.separator();
-            // texture size = real-world size of one texture tile; this IS exported
-            let old = self.info.tile_mm;
-            if self.p.synthesized() {
-                pr |= ui.add(egui::Slider::new(&mut self.p.coverage_mm, 20.0..=3000.0).logarithmic(true).text("Texture size (mm)"))
-                    .on_hover_text("Area the large non-repeating texture covers. Exported.").changed();
-            } else if old > 0.0 {
-                let mut tile = old;
-                let r = ui.add(egui::Slider::new(&mut tile, 1.0..=2000.0).logarithmic(true).text("Texture tile (mm)"))
-                    .on_hover_text("Real-world size of one texture repeat. Exported (U3M size, glTF UV repeat). Relief depth scales with it so the bump strength stays the same.");
-                if r.changed() && tile > 0.0 {
-                    let k = tile / old;
-                    match self.p.scale_mode {
-                        ScaleMode::GrainSize => self.p.grain_mm *= k,
-                        ScaleMode::CropWidth => self.p.crop_mm *= k,
-                    }
-                    self.m.depth_mm *= k;
-                    self.info.tile_mm = tile;
-                    pr = true;
-                }
+            // the texture's real size is set under Size / Tiling in the side panel; shown here for reference
+            let mm = if self.p.synthesized() { self.p.coverage_mm } else { self.info.tile_mm };
+            if mm > 0.0 {
+                let what = if self.p.synthesized() { "texture" } else { "tile" };
+                ui.label(egui::RichText::new(format!("{what} {mm:.1} mm")).weak())
+                    .on_hover_text("Real-world size of one texture repeat. Set it under Size (or Tiling & crop for a large texture).");
             }
             rr |= ui.checkbox(&mut self.view.ruler, "Ruler").changed();
         });
@@ -1166,9 +997,11 @@ impl App {
                 for l in Lighting::ALL {
                     rr |= ui.selectable_value(&mut self.view.lighting, l, l.label()).changed();
                 }
+            }).response.on_hover_text("Drag on the preview to move the key light; past the faint ring puts it behind the object. The rest of the rig follows it.");
+            ui.menu_button("Light levels", |ui| {
+                rr |= ui.add(egui::Slider::new(&mut self.view.light_intensity, 0.1..=4.0).logarithmic(true).text("Lights")).changed();
+                rr |= ui.add(egui::Slider::new(&mut self.view.env_intensity, 0.0..=4.0).text("Environment")).changed();
             });
-            rr |= ui.add(egui::Slider::new(&mut self.view.light_intensity, 0.1..=4.0).logarithmic(true).text("Lights")).changed();
-            rr |= ui.add(egui::Slider::new(&mut self.view.env_intensity, 0.0..=4.0).text("Environment")).changed();
             ui.separator();
             egui::ComboBox::from_id_salt("floor").selected_text(self.view.floor.label()).show_ui(ui, |ui| {
                 for f in Floor::ALL {
@@ -1219,7 +1052,6 @@ impl App {
         let lp = Pos2::new(rect.center().x + self.view.light[0] * rect.width() * 0.25,
                            rect.center().y - self.view.light[1] * rect.height() * 0.25);
         ui.painter().circle_stroke(lp, 7.0, Stroke::new(2.0, Color32::from_rgb(255, 210, 90)));
-        ui.label(egui::RichText::new("Drag on the preview to move the key light; past the faint ring = behind the object. The rest of the rig follows it.").weak().small());
         (pr, rr)
     }
 
@@ -1229,11 +1061,23 @@ impl App {
             return false;
         };
         let mut pr = false;
+        if self.picking_wb && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.picking_wb = false;
+        }
         ui.horizontal(|ui| {
-            if ui.button("Auto crop").on_hover_text("Pick the sharpest, most evenly lit square").clicked() {
+            if self.picking_wb {
+                ui.strong("Click something on the photo that should be white or grey");
+                if ui.button("Cancel").clicked() {
+                    self.picking_wb = false;
+                }
+                return;
+            }
+            if ui.button("Auto crop")
+                .on_hover_text("Pick the sharpest, most evenly lit square.\nDrag the square to move it, drag a corner to resize it. The arrow shows where the light in the photo comes from.")
+                .clicked()
+            {
                 self.worker.send(Req::AutoCrop { full: self.p.full_crop() });
             }
-            ui.label(egui::RichText::new("Drag to move the square, drag a corner to resize it. Arrow = light direction found in the photo.").weak());
             ui.separator();
             ui.checkbox(&mut self.flat_edges, format!("{}  Grid lines", icons::GRID_2X2))
                 .on_hover_text("Lines where the texture repeats, on the tiling preview");
@@ -1247,8 +1091,20 @@ impl App {
         let (tw, th) = (ph.w as f32, ph.h as f32);
         let s = (left_w / tw).min((area.height() - 8.0) / th);
         let rect = Rect::from_min_size(area.min, Vec2::new(tw * s, th * s));
-        let resp = ui.interact(rect, egui::Id::unique("photo_drag"), Sense::drag());
+        let resp = ui.interact(rect, egui::Id::unique("photo_drag"), if self.picking_wb { Sense::click() } else { Sense::drag() });
         ui.painter().image(ph.tex.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        if self.picking_wb {
+            if resp.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+            }
+            if let Some(pos) = resp.interact_pointer_pos().filter(|_| resp.clicked()) {
+                let k = ph.thumb.width() as f32 / tw;
+                let (x, y) = (((pos.x - rect.left()) / s * k) as i64, ((pos.y - rect.top()) / s * k) as i64);
+                self.p.wb = crate::pipeline::wb_gains(sample_lin(&ph.thumb, x, y, 3));
+                self.picking_wb = false;
+                pr = true;
+            }
+        }
         let full = self.p.full_crop().min(ph.w.min(ph.h));
         if resp.dragged() {
             let d = resp.drag_delta() / s;
@@ -1473,6 +1329,23 @@ impl App {
     }
 }
 
+/// Mean linear colour of the (2r+1)^2 block around (x, y) in an sRGB image.
+fn sample_lin(img: &image::RgbImage, x: i64, y: i64, r: i64) -> [f32; 3] {
+    let (w, h) = (img.width() as i64, img.height() as i64);
+    let mut sum = [0f32; 3];
+    let mut n = 0.0;
+    for yy in (y - r).max(0)..=(y + r).min(h - 1) {
+        for xx in (x - r).max(0)..=(x + r).min(w - 1) {
+            let px = img.get_pixel(xx as u32, yy as u32);
+            for c in 0..3 {
+                sum[c] += crate::pipeline::srgb_to_lin(px[c] as f32 / 255.0);
+            }
+            n += 1.0;
+        }
+    }
+    sum.map(|v| v / f32::max(n, 1.0))
+}
+
 fn parse_hex(s: &str) -> Option<[u8; 3]> {
     let s = s.trim().trim_start_matches('#');
     if s.len() != 6 {
@@ -1502,7 +1375,7 @@ fn shot_color(i: usize) -> Color32 {
 }
 
 /// "PHOTOMETRIC · fit 2.3%" chip: how well one colour + one surface tilt per pixel explains all the photos.
-fn ps_badge(ui: &mut egui::Ui, ps: &PsInfo) {
+fn ps_badge(ui: &mut egui::Ui, ps: &PsInfo) -> egui::Response {
     let (text, col) = match ps.residual {
         Some(r) => {
             let col = if r < 0.06 { Color32::from_rgb(60, 150, 85) } else if r < 0.12 { Color32::from_rgb(180, 140, 30) } else { Color32::from_rgb(185, 65, 55) };
@@ -1518,7 +1391,7 @@ fn ps_badge(ui: &mut egui::Ui, ps: &PsInfo) {
         ps.rejected * 100.0,
         if ps.residual.is_none() { "\nWith exactly 3 photos the fit is always exact, so there is nothing to check: add a 4th." } else { "" });
     ui.add(egui::Button::new(egui::RichText::new(text).color(Color32::WHITE).small().strong()).fill(col).sense(Sense::hover()))
-        .on_hover_text(tip);
+        .on_hover_text(tip)
 }
 
 impl App {
@@ -1527,10 +1400,9 @@ impl App {
         let mut pr = false;
         let ps = self.info.ps.clone();
         if let Some(ps) = &ps {
-            ps_badge(ui, ps);
-            ui.label(egui::RichText::new(format!(
-                "Re-render match {:.2}  ·  measured depth ≈ {:.3} mm  ·  grain {:.1} px",
-                self.info.match_corr, ps.measured_depth_mm, self.info.period_px)).weak().small());
+            ps_badge(ui, ps).on_hover_text(format!(
+                "Re-render match {:.2} · measured depth {:.3} mm · grain {:.1} px",
+                self.info.match_corr, ps.measured_depth_mm, self.info.period_px));
             if ps.measured_depth_mm > 0.0 && (self.m.depth_mm - ps.measured_depth_mm).abs() > 0.002 {
                 if ui.small_button(format!("Use measured depth ({:.3} mm)", ps.measured_depth_mm))
                     .on_hover_text("Relief measured from the photos. Depends on the scale (grain size / crop width) and on the light heights being right.")
@@ -1542,7 +1414,7 @@ impl App {
             }
         }
         let r = ui.add(egui::Slider::new(&mut self.p.ps_elev, 10.0..=80.0).suffix("°").text("Light height"))
-            .on_hover_text("Elevation of the lamp above the surface, for photos without an override. 45° = lamp as high as it is far away. Sets the overall relief strength.");
+            .on_hover_text("Elevation of the lamp above the surface, for photos without an override. 45° = lamp as high as it is far away. Changes the recovered shape and the measured depth; Depth (mm) sets the final bump strength.");
         pr |= r.drag_stopped() || (r.changed() && !r.dragged());
         ui.add_space(4.0);
         let n = self.shots.len();
@@ -1566,19 +1438,18 @@ impl App {
                 let from = c + Vec2::new(a.cos(), a.sin()) * rect.width().min(rect.height()) * 0.45;
                 ui.painter().arrow(from, (c - from) * 0.7, Stroke::new(2.0, shot_color(i)));
                 ui.vertical(|ui| {
-                    ui.label(egui::RichText::new(format!("{}  {}", i + 1, sv.name)).strong());
+                    let al = if i == 0 {
+                        "Alignment reference".to_string()
+                    } else if n < 4 {
+                        "Not aligned (needs 4+ photos)".to_string()
+                    } else if sv.align_fit <= 0.5 {
+                        format!("Not aligned (fit {:.2} too low)", sv.align_fit)
+                    } else {
+                        format!("Aligned: shift ({:+.1}, {:+.1}) px", sv.shift[0], sv.shift[1])
+                    };
+                    ui.label(egui::RichText::new(format!("{}  {}", i + 1, sv.name)).strong()).on_hover_text(al);
                     let tag = if self.p.shot_lights[i].is_some() { "set by you" } else if sure { "detected" } else { "detected, side from fit" };
                     ui.label(egui::RichText::new(format!("from {:.0}° at {:.0}° height ({tag})", used[0], used[1])).small());
-                    let al = if i == 0 {
-                        "alignment reference".to_string()
-                    } else if n < 4 {
-                        "not aligned (needs 4+ photos)".to_string()
-                    } else if sv.align_fit <= 0.5 {
-                        format!("not aligned (fit {:.2} too low)", sv.align_fit)
-                    } else {
-                        format!("shift ({:+.1}, {:+.1}) px", sv.shift[0], sv.shift[1])
-                    };
-                    ui.label(egui::RichText::new(al).weak().small());
                     let mut ov = self.p.shot_lights[i].is_some();
                     if ui.checkbox(&mut ov, "Override").changed() {
                         self.p.shot_lights[i] = if ov { Some(det) } else { None };
@@ -1586,7 +1457,8 @@ impl App {
                     }
                     if let Some(l) = &mut self.p.shot_lights[i] {
                         // rerun only when a drag ends: the solve reprocesses every photo
-                        let r1 = ui.add(egui::Slider::new(&mut l[0], 0.0..=360.0).suffix("°").text("from"));
+                        let r1 = ui.add(egui::Slider::new(&mut l[0], 0.0..=360.0).suffix("°").text("from"))
+                            .on_hover_text("0° = light from the right, 90° = from the bottom of the photo");
                         let r2 = ui.add(egui::Slider::new(&mut l[1], 10.0..=80.0).suffix("°").text("height"));
                         pr |= r1.drag_stopped() || r2.drag_stopped() || (r1.changed() && !r1.dragged()) || (r2.changed() && !r2.dragged());
                     }
@@ -1594,92 +1466,7 @@ impl App {
             });
             ui.add_space(2.0);
         }
-        ui.label(egui::RichText::new("0° = light from the right, 90° = from the bottom of the photo. Arrows on the Photo & crop tab.").weak().small());
         pr
-    }
-}
-
-// ------------------------------------------------------------------ colour adjust panel
-
-impl App {
-    /// Colour adjustments for the base colour map. Returns true when anything changed.
-    fn grade_ui(&mut self, ui: &mut egui::Ui) -> bool {
-        use crate::grade::{Grade, BANDS};
-        let mut ch = false;
-        ui.label(egui::RichText::new("Applies to the base colour map: preview, Maps tab and every export.").weak().small());
-        ui.horizontal(|ui| {
-            ch |= ui.checkbox(&mut self.p.grade.bypass, format!("{}  Bypass (before/after)", icons::EYE_OFF)).changed();
-            if ui.add_enabled(!self.p.grade.is_identity(), egui::Button::new(format!("{}  Reset adjustments", icons::ROTATE_CCW))).clicked() {
-                self.p.grade = Grade::default();
-                ch = true;
-            }
-        });
-        let g = &mut self.p.grade;
-        ui.add_space(4.0);
-        ui.strong("Tone & colour");
-        ch |= ui.add(egui::Slider::new(&mut g.exposure, -2.0..=2.0).text("Exposure (stops)")).changed();
-        ch |= ui.add(egui::Slider::new(&mut g.contrast, -1.0..=1.0).text("Contrast")).changed();
-        ch |= ui.add(egui::Slider::new(&mut g.hue_shift, -180.0..=180.0).suffix("°").text("Hue shift")).changed();
-        ch |= ui.add(egui::Slider::new(&mut g.saturation, -1.0..=1.0).text("Saturation")).changed();
-        ch |= ui.add(egui::Slider::new(&mut g.vibrance, -1.0..=1.0).text("Vibrance"))
-            .on_hover_text("Like saturation, but boosts dull colours more than already-vivid ones").changed();
-
-        ui.add_space(6.0);
-        ui.strong("Levels");
-        if let Some(m) = &self.maps {
-            histogram_widget(ui, &m.hist_in, g.in_black, g.in_white, g.gamma);
-        }
-        ch |= ui.add(egui::Slider::new(&mut g.in_black, 0.0..=0.95).text("Input black")).changed();
-        ch |= ui.add(egui::Slider::new(&mut g.gamma, 0.2..=5.0).logarithmic(true).text("Midtones (gamma)")).changed();
-        ch |= ui.add(egui::Slider::new(&mut g.in_white, 0.05..=1.0).text("Input white")).changed();
-        ch |= ui.add(egui::Slider::new(&mut g.out_black, 0.0..=1.0).text("Output black")).changed();
-        ch |= ui.add(egui::Slider::new(&mut g.out_white, 0.0..=1.0).text("Output white")).changed();
-        if g.in_white < g.in_black + 0.02 {
-            g.in_white = (g.in_black + 0.02).min(1.0);
-        }
-
-        ui.add_space(6.0);
-        ui.strong("Colour ranges (HSL)");
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.hsl_mode, 0, "Hue");
-            ui.selectable_value(&mut self.hsl_mode, 1, "Saturation");
-            ui.selectable_value(&mut self.hsl_mode, 2, "Luminance");
-        });
-        for (i, (name, _, rgb)) in BANDS.iter().enumerate() {
-            ui.horizontal(|ui| {
-                let (r, _) = ui.allocate_exact_size(Vec2::new(12.0, 12.0), Sense::hover());
-                ui.painter().rect_filled(r, 3.0, Color32::from_rgb(rgb[0], rgb[1], rgb[2]));
-                let b = &mut g.bands[i];
-                let resp = match self.hsl_mode {
-                    0 => ui.add(egui::Slider::new(&mut b.hue, -30.0..=30.0).suffix("°").text(*name)),
-                    1 => ui.add(egui::Slider::new(&mut b.sat, -1.0..=1.0).text(*name)),
-                    _ => ui.add(egui::Slider::new(&mut b.light, -1.0..=1.0).text(*name)),
-                };
-                ch |= resp.changed();
-            });
-        }
-
-        ui.add_space(6.0);
-        ui.strong("Colorize");
-        ch |= ui.add(egui::Slider::new(&mut g.colorize, 0.0..=1.0).text("Amount"))
-            .on_hover_text("Replace the colour with one hue, keeping the light and dark detail").changed();
-        ui.add_enabled_ui(g.colorize > 0.0, |ui| {
-            ui.horizontal(|ui| {
-                ch |= ui.add(egui::Slider::new(&mut g.colorize_hue, 0.0..=360.0).suffix("°").text("Hue")).changed();
-                let c = crate::grade::grade_pixel(&Grade { colorize: 1.0, colorize_hue: g.colorize_hue, colorize_sat: g.colorize_sat, ..Grade::default() }, [0.5; 3]);
-                let (r, _) = ui.allocate_exact_size(Vec2::new(18.0, 14.0), Sense::hover());
-                ui.painter().rect_filled(r, 3.0, Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8));
-            });
-            hue_bar(ui);
-            ch |= ui.add(egui::Slider::new(&mut g.colorize_sat, 0.0..=1.0).text("Saturation")).changed();
-        });
-
-        ui.add_space(6.0);
-        ui.strong("Detail");
-        ch |= ui.add(egui::Slider::new(&mut g.blur_px, 0.0..=24.0).text("Blur (px at 2K)"))
-            .on_hover_text("Softens colour noise or blotches. Wraps around the edges so the tile stays seamless.").changed();
-        ch |= ui.add(egui::Slider::new(&mut g.sharpen, 0.0..=2.0).text("Sharpen")).changed();
-        ch
     }
 }
 
@@ -1739,93 +1526,6 @@ fn install_fonts(ctx: &egui::Context) {
         }
     }
     ctx.set_fonts(fonts);
-}
-
-// ------------------------------------------------------------------ repeat panel
-
-impl App {
-    /// How the texture repeats (tile / patches / procedural) plus the crop it comes from.
-    /// Returns true when anything changed.
-    fn repeat_ui(&mut self, ui: &mut egui::Ui) -> bool {
-        let mut ch = false;
-        ch |= ui.radio_value(&mut self.p.repeat, RepeatMode::Tile, format!("{}  Seamless tile", icons::GRID_2X2))
-            .on_hover_text("The crop itself, edges blended so it repeats. Most faithful up close; the pattern can show on big surfaces.").changed();
-        ch |= ui.radio_value(&mut self.p.repeat, RepeatMode::Patches, format!("{}  Large, from photo patches", icons::MAXIMIZE))
-            .on_hover_text("One big texture stitched from patches of the photo along hidden seams. Real detail, no repeats inside it.").changed();
-        ch |= ui.radio_value(&mut self.p.repeat, RepeatMode::Procedural, format!("{}  Procedural, from photo statistics", icons::WAVES))
-            .on_hover_text("Generated to match the photo's grain size, roughness at every scale, depth distribution and colour. No seams or patches at any size; individual cells are softer than in the photo.").changed();
-        ui.add_space(4.0);
-
-        // crop (the source for every mode)
-        let max = self.photo.as_ref().map(|p| p.w.min(p.h) * 5 / 6).unwrap_or(4000);
-        let mut c = self.p.crop as f32;
-        if ui.add(egui::Slider::new(&mut c, 256.0..=max as f32).text("Crop size (px)"))
-            .on_hover_text("Size of the square taken from the photo. Drag it, or its corners, on the Photo & crop tab.").changed() {
-            self.p.crop = c as usize;
-            ch = true;
-        }
-
-        match self.p.repeat {
-            RepeatMode::Tile => {
-                ch |= slider(ui, "Seam blend", &mut self.p.overlap, 0.02..=0.75,
-                    "Width of the border blended to hide the seam. Wider = softer seam, but more of the tile is a mix of two areas.");
-                if self.info.tile_mm > 0.0 {
-                    ui.label(egui::RichText::new(format!("Repeats every {:.1} mm. Big surfaces may show the pattern.", self.info.tile_mm)).weak().small());
-                }
-            }
-            RepeatMode::Patches | RepeatMode::Procedural => {
-                let procedural = self.p.repeat == RepeatMode::Procedural;
-                let text = if procedural {
-                    "Exactly periodic at its size: no seams anywhere. Nothing repeats inside it."
-                } else {
-                    "Grown from patches of your photo, so nothing repeats inside the area. It still wraps seamlessly at its edges."
-                };
-                ui.label(egui::RichText::new(text).weak().small());
-                ch |= ui.add(egui::Slider::new(&mut self.p.coverage_mm, 20.0..=3000.0).logarithmic(true).text("Size (mm)"))
-                    .on_hover_text("Real-world size of the whole texture, e.g. a seat panel or a door card").changed();
-                ui.horizontal(|ui| {
-                    ch |= ui.add(egui::DragValue::new(&mut self.p.synth_seed).range(1..=99999).prefix("Variation ")).changed();
-                    if ui.button(format!("{}  New variation", icons::SHUFFLE)).clicked() {
-                        self.p.synth_seed = self.p.synth_seed % 99999 + 1;
-                        ch = true;
-                    }
-                });
-                if procedural {
-                    let before = self.p.proc_structure;
-                    egui::ComboBox::from_id_salt("proc_structure").width(180.0).selected_text(self.p.proc_structure.label())
-                        .show_ui(ui, |ui| {
-                            for st in crate::synth::Structure::ALL {
-                                ui.selectable_value(&mut self.p.proc_structure, st, st.label()).on_hover_text(st.hint());
-                            }
-                        }).response.on_hover_text(format!("What the generator builds on top of the photo's statistics. Set by the material type; now: {}",
-                            self.p.proc_structure.hint()));
-                    ch |= self.p.proc_structure != before;
-                    ch |= ui.add(egui::Slider::new(&mut self.p.proc_hist, 0.0..=1.0).text("Groove sharpness"))
-                        .on_hover_text("How closely the height distribution follows the photo. 1 = deep, narrow grooves like the original; 0 = soft, even bumps.").changed();
-                } else {
-                    ch |= ui.checkbox(&mut self.p.synth_rotate, "Allow 180° turns")
-                        .on_hover_text("More variety. Turn it off for directional materials: wood grain, weaves, brushed metal.").changed();
-                }
-                ch |= ui.add(egui::Slider::new(&mut self.p.synth_source, 1.0..=3.0).text("Source area (× crop)"))
-                    .on_hover_text("How much of the photo around your crop to learn from. Bigger = more variety, but blurry or unevenly lit parts of the photo get used too.").changed();
-                let src = self.info.mm_per_src_px;
-                if src > 0.0 {
-                    let exp = self.p.coverage_mm / self.res as f32;
-                    ui.label(egui::RichText::new(format!(
-                        "Photo detail {:.3} mm/px · preview {:.3} mm/px · export {} px = {:.3} mm/px",
-                        src, self.info.mm_per_map_px, self.res, exp)).weak().small());
-                    if exp < src * 0.8 {
-                        ui.label(egui::RichText::new(format!("{}  Export is finer than the photo: bigger files, no extra detail. {} px is enough.",
-                            icons::TRIANGLE_ALERT, best_res(self.p.coverage_mm / src))).small().color(Color32::from_rgb(230, 190, 90)));
-                    } else if exp > src * 2.5 {
-                        ui.label(egui::RichText::new(format!("{}  Export is much coarser than the photo; fine grain will soften. Try a higher resolution.",
-                            icons::TRIANGLE_ALERT)).small().color(Color32::from_rgb(230, 190, 90)));
-                    }
-                }
-            }
-        }
-        ch
-    }
 }
 
 /// Smallest standard export size at or above `px`.

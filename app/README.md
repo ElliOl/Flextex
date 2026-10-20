@@ -31,14 +31,22 @@ rubber, paint, powdercoat, carpaint, anodized, metal, chrome, clear, translucent
 
 ## Workflow
 
-1. **Open or drop a photo.** A short setup asks what the material is, its real colour, and the size of the grain.
+1. **Open or drop a photo.** A short setup asks what the material is (pre-selected when the photo makes it clear),
+   where its colour comes from, and the size of the grain.
 2. **The material type sets every default.** That covers roughness range, relief depth, metalness, coat, transmission
-   (clear), subsurface (translucent), sheen (fabric) and emission. You can change the type later; it re-applies the
-   defaults but keeps your colour.
-3. **Tweak and watch the preview.** On *Photo & crop*, drag the square (or its corner handles) to choose the area;
+   (clear), subsurface (translucent), sheen (fabric) and emission. The side panel shows only the few settings that
+   matter for that type (e.g. *Lacquer* for wood, *Subsurface* for translucent); everything else is under *Advanced*,
+   whose header counts what differs from the type's defaults. Changing the type takes its defaults right away until
+   you've tuned something; after that *Reset* loads them.
+3. **Get the colour right.** *From the photo* keeps all of its colours (terrazzo, wood, prints): use *Pick white point*
+   and click something white or grey on the photo to remove a colour cast, then *Colour variation*, *Brightness* and
+   *Saturation*. *More colour* has contrast, levels, per-hue ranges, recolour, blur and sharpen. *Match a known colour*
+   instead locks the average to a hex value from a swatch or spec sheet, keeping the photo's variation around it.
+4. **Tweak and watch the preview.** On *Photo & crop*, drag the square (or its corner handles) to choose the area;
    the flat swatch next to the photo shows the current result repeated, so you can judge the tiling. Drag on the preview to move the light; dragging past the faint ring puts it behind
-   the object (backlight). The *Photo & crop* tab lets you move the source square; *Maps* shows the textures.
-4. **Export.** Everything in the UI goes into the files.
+   the object (backlight). *Tiling & crop* in the side panel opens when you switch to *Photo & crop*; *Maps* shows the
+   textures. Explanations live in tooltips: hover any control.
+5. **Export.** Everything in the UI goes into the files.
 
 | Export | Use in KeyShot |
 |---|---|
@@ -53,7 +61,7 @@ default (tick *include displacement* to add it). *Depth (mm)* drives the normal 
 
 ## Repeat modes
 
-**Repeat & crop** (near the top of the side panel) picks how the texture is laid out, next to the crop size:
+**Tiling & crop** in the side panel picks how the texture is laid out, next to the crop size:
 
 | Mode | What it is | Best for |
 |---|---|---|
@@ -97,7 +105,7 @@ shading, and the depth of the relief in millimetres. Use **Open multiple photos�
    Lock focus and exposure (long-press on the screen on iPhone / Android) so all shots match. Alignment absorbs a few
    pixels of jitter, but only with 4+ photos and only shifts, not rotation or zoom.
 2. **One light, in a dark room.** Switch off the room lights and close the blinds. Use one small lamp: a phone torch,
-   a desk lamp or an LED panel. Its colour doesn't matter (you give the real colour as a hex value anyway), but it
+   a desk lamp or an LED panel. Its colour doesn't matter (Pick white point or a known colour corrects it later), but it
    must be the same lamp for every shot.
 3. **Move only the light.** Put the lamp about 1 m from the sample, at roughly 45° height (as high as it is far
    away), and take one shot from each side: right, bottom, left, top. Four shots 90° apart is the standard set.
@@ -137,7 +145,8 @@ path is unchanged.
   synthesis with histogram matching.
 - `icons.rs`: Lucide icon glyphs (bundled font `assets/lucide.ttf`, ISC licence in `assets/LUCIDE_LICENSE`). No emoji
   fonts are loaded.
-- `grade.rs`: base-colour adjustments (levels, contrast, hue/saturation/vibrance, 8-band HSL, colorize, blur, sharpen).
+- `grade.rs`: base-colour adjustments (levels, contrast, hue/saturation, 8-band HSL, colorize, blur, sharpen).
+- `app/panel.rs`: the side panel (per-type settings, Advanced, sections that follow the active tab).
 - `preview.rs`: analytic ray tracer for the viewport: sphere or hovering cube, 6 light rigs with soft shadows, 6 floors
   (incl. reflective), scale ruler; GGX, coat, transmission, subsurface glow, sheen, emission, mipmaps.
 - `export.rs`: PNG, U3M 1.1/1.0 + U3MA, glTF binary, MaterialX.

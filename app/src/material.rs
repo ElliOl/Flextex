@@ -85,6 +85,121 @@ impl Kind {
     }
 }
 
+/// One scalar material property as a UI control.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Knob {
+    Metalness,
+    Specular,
+    Ior,
+    Coat,
+    CoatRoughness,
+    Sheen,
+    SheenRoughness,
+    Transmission,
+    Subsurface,
+    Scatter,
+    Emission,
+}
+
+impl Knob {
+    pub const ALL: [Knob; 11] = [
+        Knob::Metalness, Knob::Specular, Knob::Ior, Knob::Coat, Knob::CoatRoughness, Knob::Sheen,
+        Knob::SheenRoughness, Knob::Transmission, Knob::Subsurface, Knob::Scatter, Knob::Emission,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Knob::Metalness => "Metalness",
+            Knob::Specular => "Specular",
+            Knob::Ior => "IOR",
+            Knob::Coat => "Clear coat",
+            Knob::CoatRoughness => "Coat roughness",
+            Knob::Sheen => "Sheen",
+            Knob::SheenRoughness => "Sheen roughness",
+            Knob::Transmission => "Transmission",
+            Knob::Subsurface => "Subsurface",
+            Knob::Scatter => "Scatter distance (mm)",
+            Knob::Emission => "Emission",
+        }
+    }
+    pub fn tip(self) -> &'static str {
+        match self {
+            Knob::Metalness => "1 for metals and anodized; 0 for paint, plastic, fabric.",
+            Knob::Specular => "Strength of the reflection on non-metals.",
+            Knob::Ior => "Bends light through see-through materials: 1.5 glass and most plastics, 1.33 water.",
+            Knob::Coat => "Clear layer on top: lacquer, glaze, car-paint clear coat.",
+            Knob::CoatRoughness => "0 = mirror-like coat, higher = satin coat.",
+            Knob::Sheen => "Soft rim of light from fibres (fabric, velvet).",
+            Knob::SheenRoughness => "Lower = tighter, brighter rim.",
+            Knob::Transmission => "See-through: glass, clear plastic. The base colour tints it.",
+            Knob::Subsurface => "Light scatters inside: frosted plastic, wax, paper.",
+            Knob::Scatter => "How far light travels inside before coming back out.",
+            Knob::Emission => "Gives off light. Relative units: 1 is about as bright as a lit white surface.",
+        }
+    }
+    /// The control only does something once this other property is on.
+    pub fn parent(self) -> Option<Knob> {
+        match self {
+            Knob::CoatRoughness => Some(Knob::Coat),
+            Knob::SheenRoughness => Some(Knob::Sheen),
+            Knob::Scatter => Some(Knob::Subsurface),
+            Knob::Ior => Some(Knob::Transmission),
+            _ => None,
+        }
+    }
+    pub fn get(self, m: &Props) -> f32 {
+        match self {
+            Knob::Metalness => m.metalness,
+            Knob::Specular => m.specular_weight,
+            Knob::Ior => m.ior,
+            Knob::Coat => m.coat_weight,
+            Knob::CoatRoughness => m.coat_roughness,
+            Knob::Sheen => m.sheen_weight,
+            Knob::SheenRoughness => m.sheen_roughness,
+            Knob::Transmission => m.transmission_weight,
+            Knob::Subsurface => m.subsurface_weight,
+            Knob::Scatter => m.subsurface_radius_mm,
+            Knob::Emission => m.emission_strength,
+        }
+    }
+    pub fn get_mut(self, m: &mut Props) -> &mut f32 {
+        match self {
+            Knob::Metalness => &mut m.metalness,
+            Knob::Specular => &mut m.specular_weight,
+            Knob::Ior => &mut m.ior,
+            Knob::Coat => &mut m.coat_weight,
+            Knob::CoatRoughness => &mut m.coat_roughness,
+            Knob::Sheen => &mut m.sheen_weight,
+            Knob::SheenRoughness => &mut m.sheen_roughness,
+            Knob::Transmission => &mut m.transmission_weight,
+            Knob::Subsurface => &mut m.subsurface_weight,
+            Knob::Scatter => &mut m.subsurface_radius_mm,
+            Knob::Emission => &mut m.emission_strength,
+        }
+    }
+    /// the property does something: its parent, if any, is switched on
+    pub fn active(self, m: &Props) -> bool {
+        self.parent().is_none_or(|p| p.get(m) > 0.0)
+    }
+}
+
+impl Kind {
+    /// The few material properties worth showing up front for this type, under the type's own
+    /// name for them. Everything else stays under Advanced.
+    pub fn knobs(self) -> &'static [(Knob, &'static str)] {
+        match self {
+            Kind::Leather | Kind::Fabric => &[(Knob::Sheen, "Sheen")],
+            Kind::Velvet => &[(Knob::Sheen, "Sheen"), (Knob::SheenRoughness, "Sheen roughness")],
+            Kind::Wood => &[(Knob::Coat, "Lacquer"), (Knob::CoatRoughness, "Lacquer roughness")],
+            Kind::Ceramic => &[(Knob::CoatRoughness, "Glaze roughness")],
+            Kind::CarPaint => &[(Knob::Metalness, "Metallic flake"), (Knob::CoatRoughness, "Clear coat roughness")],
+            Kind::Clear => &[(Knob::Ior, "IOR")],
+            Kind::Translucent => &[(Knob::Subsurface, "Subsurface"), (Knob::Scatter, "Scatter distance (mm)")],
+            Kind::Emissive => &[(Knob::Emission, "Glow strength")],
+            _ => &[],
+        }
+    }
+}
+
 /// Scalar (non-texture) material properties, OpenPBR naming.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Props {

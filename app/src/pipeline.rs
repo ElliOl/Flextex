@@ -49,7 +49,8 @@ pub struct Params {
     pub rough_peak: f32,
     pub rough_crevice: f32,
     pub ao: f32,
-    pub color: Option<[u8; 3]>, // true colour (sRGB); None = from photo
+    pub color: Option<[u8; 3]>, // known average colour (sRGB) to match; None = from photo
+    pub wb: [f32; 3], // white balance gains on the photo's colour (linear), from the white-point picker
     pub grade: crate::grade::Grade, // colour adjustments on the base colour map
     // repeat: small seamless tile, or one large non-repeating texture synthesized from the photo
     pub repeat: RepeatMode,
@@ -96,7 +97,7 @@ impl Params {
             sfs_mix: 0.8, sfs_reg: 0.25, iso: 0.5, denoise: 1.2, light_override: None, flip_height: false,
             shot_lights: vec![], ps_elev: 45.0,
             tone_from_height: 0.25, photo_color_var: 0.0, rough_peak: 0.52, rough_crevice: 0.72,
-            ao: 0.6, color: None, grade: crate::grade::Grade::default(),
+            ao: 0.6, color: None, wb: [1.0; 3], grade: crate::grade::Grade::default(),
             repeat: RepeatMode::Tile, proc_hist: 1.0, proc_structure: crate::synth::Structure::Plain, coverage_mm: 300.0, synth_seed: 1, synth_rotate: true, synth_source: 2.0, scale_mode: ScaleMode::GrainSize, grain_mm: 1.3, crop_mm: 60.0,
         }
     }
@@ -678,34 +679,50 @@ pub fn maps_from_fields(photo: &Photo, f: &Fields, p: &Params, depth_mm: f32) ->
     // base colour
     let target = match p.color {
         Some(c) => [0, 1, 2].map(|i| srgb_to_lin(c[i] as f32 / 255.0)),
-        None => photo.mean_rgb,
+        // white balance is a per-channel gain, so on the chroma-normalised variation it only moves the average
+        None => [0, 1, 2].map(|c| photo.mean_rgb[c] * p.wb[c]),
     };
     let cm = [0, 1, 2].map(|c| chroma[c].mean().max(1e-6));
     let rstd = resid.std().max(1e-6);
+    // crevice darkening lives in the AO map and `tone_from_height`, not baked in twice
     let mut base: Vec<[f32; 3]> = (0..nn).into_par_iter().map(|i| {
         let hv = h.d[i].clamp(-3.0, 3.0);
         let tone = (p.tone_from_height * 0.5 * hv).exp()
-            * (p.photo_color_var * resid.d[i].clamp(-4.0 * rstd, 4.0 * rstd)).exp()
-            * (0.85 + 0.15 * ao[i]);
+            * (p.photo_color_var * resid.d[i].clamp(-4.0 * rstd, 4.0 * rstd)).exp();
         [0, 1, 2].map(|c| {
             let chroma_var = 1.0 + p.photo_color_var * (chroma[c].d[i] / cm[c] - 1.0);
             target[c] * tone * chroma_var.max(0.0)
         })
     }).collect();
-    // keep the average colour exactly at the target
-    for c in 0..3 {
-        let m = base.iter().map(|v| v[c] as f64).sum::<f64>() / nn as f64;
-        let f = target[c] / (m as f32).max(1e-9);
-        base.par_iter_mut().for_each(|v| v[c] = (v[c] * f).clamp(0.0, 1.0));
-    }
+    lock_mean(&mut base, target);
 
     // user colour adjustments (levels, HSL, colorize, blur...) on top of the recovered colour
     let hist_in = crate::grade::histogram(&base);
     crate::grade::apply(&p.grade, &mut base, res);
+    // a known colour is a constraint: the adjustments shape the variation, the average stays on it
+    if p.color.is_some() && !p.grade.bypass {
+        lock_mean(&mut base, target);
+    }
 
     let hn = Field::from_vec(res, res, height.clone());
     let r0 = hn.map(|v| p.rough_crevice + (p.rough_peak - p.rough_crevice) * (v * 1.6 - 0.3).clamp(0.0, 1.0));
     let rough = dsp::blur_wrap(&r0, 0.8 * scale).d;
 
     Maps { n: res, base, normal, rough, ao, height, tile_mm: tile, base_color_lin: target, rms_tilt_deg, hist_in }
+}
+
+/// Scale each channel so the map's average is exactly `target`.
+fn lock_mean(base: &mut [[f32; 3]], target: [f32; 3]) {
+    let nn = base.len().max(1) as f64;
+    for c in 0..3 {
+        let m = base.iter().map(|v| v[c] as f64).sum::<f64>() / nn;
+        let f = target[c] / (m as f32).max(1e-9);
+        base.par_iter_mut().for_each(|v| v[c] = (v[c] * f).clamp(0.0, 1.0));
+    }
+}
+
+/// White balance gains that make a photo colour (linear) neutral at the same luminance.
+pub fn wb_gains(sample: [f32; 3]) -> [f32; 3] {
+    let l = sample[0] * LUMA[0] + sample[1] * LUMA[1] + sample[2] * LUMA[2];
+    sample.map(|v| (l / v.max(1e-5)).clamp(0.25, 4.0))
 }

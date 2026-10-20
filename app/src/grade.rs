@@ -1,5 +1,5 @@
-//! Colour adjustments for the base colour map: brightness, levels, contrast, hue/saturation/
-//! vibrance, per-hue-band HSL (Lightroom-style), colorize, blur and sharpen.
+//! Colour adjustments for the base colour map: brightness, levels, contrast, hue/saturation,
+//! per-hue-band HSL (Lightroom-style), colorize, blur and sharpen.
 //! Tone/colour ops work in display (sRGB) space so they behave like an image editor; blur and
 //! sharpen work on the linear map with wrap-around edges so the tile stays seamless.
 
@@ -32,12 +32,9 @@ pub struct Grade {
     pub in_black: f32,
     pub in_white: f32,
     pub gamma: f32,
-    pub out_black: f32,
-    pub out_white: f32,
     pub contrast: f32, // -1..1
     pub hue_shift: f32, // degrees
     pub saturation: f32, // -1..1
-    pub vibrance: f32, // -1..1
     pub bands: [Band; 8],
     pub colorize: f32, // 0..1 amount
     pub colorize_hue: f32,
@@ -49,8 +46,8 @@ pub struct Grade {
 impl Default for Grade {
     fn default() -> Self {
         Grade {
-            bypass: false, exposure: 0.0, in_black: 0.0, in_white: 1.0, gamma: 1.0, out_black: 0.0, out_white: 1.0,
-            contrast: 0.0, hue_shift: 0.0, saturation: 0.0, vibrance: 0.0, bands: [Band::default(); 8],
+            bypass: false, exposure: 0.0, in_black: 0.0, in_white: 1.0, gamma: 1.0,
+            contrast: 0.0, hue_shift: 0.0, saturation: 0.0, bands: [Band::default(); 8],
             colorize: 0.0, colorize_hue: 90.0, colorize_sat: 0.35, blur_px: 0.0, sharpen: 0.0,
         }
     }
@@ -125,7 +122,7 @@ pub fn grade_pixel(g: &Grade, srgb: [f32; 3]) -> [f32; 3] {
     let span = (g.in_white - g.in_black).max(1e-4);
     for v in c.iter_mut() {
         let x = ((*v - g.in_black) / span).clamp(0.0, 1.0).powf(1.0 / g.gamma.max(0.01));
-        *v = g.out_black + x * (g.out_white - g.out_black);
+        *v = x;
     }
     // contrast around mid grey
     if g.contrast != 0.0 {
@@ -149,9 +146,7 @@ pub fn grade_pixel(g: &Grade, srgb: [f32; 3]) -> [f32; 3] {
     hsl[0] += dh * chroma;
     hsl[1] *= 1.0 + ds * chroma;
     hsl[2] += dl * chroma * 0.5 * hsl[2].min(1.0 - hsl[2]) * 2.0;
-    // global saturation and vibrance (vibrance boosts dull colours more than vivid ones)
     hsl[1] *= 1.0 + g.saturation;
-    hsl[1] *= 1.0 + g.vibrance * (1.0 - hsl[1].clamp(0.0, 1.0));
     hsl[1] = hsl[1].clamp(0.0, 1.0);
     let mut out = hsl_to_rgb(hsl);
     // colorize: same lightness, chosen hue + saturation
