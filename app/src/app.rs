@@ -23,6 +23,14 @@ struct ShotView {
     align_fit: f32,
 }
 
+/// One shaded copy of the maps at full map resolution, plus halved levels (a mip chain built
+/// here, since the wgpu backend doesn't make mipmaps), all drawn with repeat wrapping.
+struct FlatTiles {
+    levels: Vec<TextureHandle>,
+    n: usize,
+    mm: f32,
+}
+
 struct PhotoView {
     tex: TextureHandle,
     w: usize,
@@ -70,8 +78,12 @@ pub struct App {
     hsl_mode: usize, // 0 hue, 1 saturation, 2 luminance (Colour adjust panel)
     focus_grade: bool, // autotest: scroll to and open the Colour adjust panel
     focus_repeat: bool, // autotest: scroll to the Repeat panel
-    /// flat tiling swatch on the Photo & crop tab: texture, copies per side, mm per copy
-    flat_tex: Option<(TextureHandle, usize, f32)>,
+    /// flat tiling swatch on the Photo & crop tab, and its zoom: (tiles across, top-left in tile
+    /// units); None = fit (3 x 3 for a tile, 2 x 2 for a large texture)
+    flat_tex: Option<FlatTiles>,
+    flat_view: Option<(f32, Vec2)>,
+    /// swatch width in points, from the last frame (for zoom presets)
+    flat_sw_w: f32,
     flat_dirty: bool,
     flat_edges: bool,
     last_render_req: std::time::Instant,
@@ -110,6 +122,9 @@ struct AutoTest {
     step: usize,
     wait: usize,
     note: String,
+    /// FLEXTEX_AUTOTEST_STRUCTURE set: run the short material-type / procedural / zoom sequence
+    /// (`autotest_structure`) instead of the main one
+    structure: bool,
 }
 
 impl App {
@@ -127,7 +142,7 @@ impl App {
             status: "Open a close-up photo of a material to begin.".into(),
             name: "material".into(), res: 2048, opt_png: true, opt_u3m: true, opt_glb: true, opt_mtlx: true,
             opt_disp: false, exporting: false, last_export: None, pending_path: None, autotest: None,
-            shots: vec![], pending_multi: vec![], ps_depth_applied: false, kind_applied: Kind::Leather, hsl_mode: 1, focus_grade: false, focus_repeat: false, flat_tex: None, flat_dirty: false, flat_edges: true,
+            shots: vec![], pending_multi: vec![], ps_depth_applied: false, kind_applied: Kind::Leather, hsl_mode: 1, focus_grade: false, focus_repeat: false, flat_tex: None, flat_view: None, flat_sw_w: 0.0, flat_dirty: false, flat_edges: true,
             last_render_req: std::time::Instant::now(), last_render_recv: std::time::Instant::now(),
             history: vec![], hist_idx: 0, guess: None, kind_user_set: false,
         }
@@ -138,11 +153,14 @@ impl App {
             let mut it = v.splitn(2, ';');
             let (photo, out) = (it.next().unwrap_or_default().to_string(), it.next().unwrap_or(".").to_string());
             let _ = std::fs::create_dir_all(&out);
-            self.p.color = Some([156, 175, 136]);
+            let structure = std::env::var("FLEXTEX_AUTOTEST_STRUCTURE").is_ok();
+            if !structure {
+                self.p.color = Some([156, 175, 136]);
+            }
             // several photos separated by '|' = multi-light capture
             let paths: Vec<PathBuf> = photo.split('|').map(PathBuf::from).collect();
             if paths.len() > 1 { self.open_multi(paths) } else { self.open(PathBuf::from(photo)) }
-            self.autotest = Some(AutoTest { out: PathBuf::from(out), step: 0, wait: 0, note: String::new() });
+            self.autotest = Some(AutoTest { out: PathBuf::from(out), step: 0, wait: 0, note: String::new(), structure });
         }
         self
     }
@@ -169,6 +187,14 @@ impl App {
                 }
             });
         };
+        if at.structure {
+            let (step, out) = (at.step, at.out.clone());
+            self.autotest_structure(ctx, step, &out);
+            if let Some(at) = &mut self.autotest {
+                at.step += 1;
+            }
+            return;
+        }
         match at.step {
             0 => shot("1_setup.png"),
             1 => { self.setup_open = false; }
@@ -316,6 +342,57 @@ impl App {
         }
     }
 
+    /// FLEXTEX_AUTOTEST_STRUCTURE: the type guess in the setup window, the procedural texture on
+    /// the Photo & crop tab at fit, 6 x 6 and 1:1 zoom, and the 3D preview.
+    fn autotest_structure(&mut self, ctx: &egui::Context, step: usize, out: &std::path::Path) {
+        let shot = |name: &str| {
+            let path = out.join(name);
+            ctx.request_screenshot(move |img| {
+                let rgba: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
+                if let Some(b) = image::RgbaImage::from_raw(img.size[0] as u32, img.size[1] as u32, rgba) {
+                    let _ = b.save(&path);
+                }
+            });
+        };
+        match step {
+            0 => {
+                shot("s1_setup_guess.png");
+                let g = self.guess.as_ref().map(|g| format!("{:?} confidence {:.2} ({})\n{:?}", g.kind, g.confidence, g.why, g.features));
+                let _ = std::fs::write(out.join("detect_check.txt"), format!("guess: {}\nselected: {:?} (defaults from {:?}), structure {:?}\n",
+                    g.unwrap_or_else(|| "none".into()), self.kind, self.kind_applied, self.p.proc_structure));
+            }
+            1 => {
+                self.setup_open = false;
+                self.p.repeat = RepeatMode::Procedural;
+                if let Some(ph) = &self.photo {
+                    self.p.crop = ph.w.min(ph.h) * 5 / 6;
+                    let full = self.p.full_crop().min(ph.w.min(ph.h));
+                    self.p.crop_x = self.p.crop_x.min(ph.w - full);
+                    self.p.crop_y = self.p.crop_y.min(ph.h - full);
+                }
+                self.p.coverage_mm = 180.0;
+                self.tab = Tab::Photo;
+                self.flat_dirty = true;
+                self.request_process();
+            }
+            2 => shot("s2_procedural_fit.png"),
+            3 => self.flat_view = Some((6.0, Vec2::ZERO)),
+            4 => shot("s3_procedural_6x6.png"),
+            5 => {
+                let n = self.flat_tex.as_ref().map(|f| f.n).unwrap_or(1) as f32;
+                self.flat_view = Some((self.flat_sw_w * ctx.pixels_per_point() / n, Vec2::splat(0.3)));
+            }
+            6 => shot("s4_procedural_1to1.png"),
+            7 => {
+                self.flat_view = None;
+                self.tab = Tab::Preview;
+                self.request_render();
+            }
+            8 => shot("s5_preview.png"),
+            _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+        }
+    }
+
     fn snapshot(&self) -> Snapshot {
         let mut view = self.view.clone();
         view.size = 0;
@@ -429,6 +506,7 @@ impl App {
             self.name = sanitize(&stem.to_string_lossy());
         }
         self.guess = None;
+        self.flat_view = None;
         self.worker.send(Req::LoadMulti(paths.clone()));
         self.photo = None;
         self.maps = None;
@@ -446,6 +524,7 @@ impl App {
         }
         self.pending_multi.clear();
         self.guess = None;
+        self.flat_view = None;
         self.worker.send(Req::Load(path.clone()));
         self.photo = None;
         self.maps = None;
@@ -552,11 +631,20 @@ impl App {
         if self.flat_dirty && self.tab == Tab::Photo {
             self.flat_dirty = false;
             if let Some(m) = &self.maps {
-                let copies = if self.p.synthesized() { 2 } else { 3 };
-                let img = flat_swatch(m, copies, 960);
+                let imgs = flat_pyramid(m);
+                let opt = TextureOptions::LINEAR_REPEAT;
                 match &mut self.flat_tex {
-                    Some((t, c, mm)) => { t.set(img, TextureOptions::LINEAR); *c = copies; *mm = m.tile_mm; }
-                    None => self.flat_tex = Some((ctx.load_texture("flat", img, TextureOptions::LINEAR), copies, m.tile_mm)),
+                    Some(ft) if ft.levels.len() == imgs.len() => {
+                        for (t, img) in ft.levels.iter_mut().zip(imgs) {
+                            t.set(img, opt);
+                        }
+                        ft.n = m.n;
+                        ft.mm = m.tile_mm;
+                    }
+                    _ => {
+                        let levels = imgs.into_iter().enumerate().map(|(i, img)| ctx.load_texture(format!("flat{i}"), img, opt)).collect();
+                        self.flat_tex = Some(FlatTiles { levels, n: m.n, mm: m.tile_mm });
+                    }
                 }
             }
         }
@@ -1153,7 +1241,7 @@ impl App {
         // photo on the left, flat tiling swatch on the right
         let area = ui.available_rect_before_wrap();
         let gap = 18.0;
-        let label_h = 58.0;
+        let label_h = 72.0;
         let right_w = ((area.width() - gap) * 0.45).min(area.height() - label_h).max(160.0);
         let left_w = area.width() - gap - right_w;
         let (tw, th) = (ph.w as f32, ph.h as f32);
@@ -1231,34 +1319,109 @@ impl App {
             ui.painter().arrow(from, (c - from) * 0.6, Stroke::new(3.0, Color32::from_rgb(255, 240, 120)));
         }
 
-        // flat swatch
+        // flat swatch: scroll / pinch to zoom (up to 6 x 6 copies, down to 4 screen px per map
+        // pixel), drag to move, double-click to fit
         let sw = Rect::from_min_size(Pos2::new(area.min.x + left_w + gap, area.min.y), Vec2::splat(right_w));
-        let p = ui.painter();
+        self.flat_sw_w = sw.width();
         match &self.flat_tex {
-            Some((tex, copies, mm)) => {
-                p.image(tex.id(), sw, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
-                let k = *copies as f32;
+            Some(ft) => {
+                let fit = if self.p.synthesized() { 2.0 } else { 3.0 };
+                let ppp = ui.ctx().pixels_per_point();
+                let one_to_one = sw.width() * ppp / ft.n as f32;
+                let (zmin, zmax) = ((one_to_one / 4.0).min(fit), 6.0f32);
+                let (mut zoom, mut pan) = self.flat_view.unwrap_or((fit, Vec2::ZERO));
+                let mut moved = false;
+                let resp = ui.interact(sw, egui::Id::unique("flat_swatch"), Sense::click_and_drag())
+                    .on_hover_text("Scroll or pinch to zoom, drag to move, double-click to fit");
+                if resp.hovered() {
+                    let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
+                    let factor = pinch * (scroll * 0.003).exp();
+                    if (factor - 1.0).abs() > 1e-4 {
+                        let z = (zoom / factor).clamp(zmin, zmax);
+                        if let Some(pos) = resp.hover_pos() {
+                            // keep the point under the cursor in place
+                            let rel = (pos - sw.min) / sw.width();
+                            pan += rel * (zoom - z);
+                        }
+                        zoom = z;
+                        moved = true;
+                    }
+                }
+                if resp.dragged() {
+                    pan -= resp.drag_delta() / sw.width() * zoom;
+                    moved = true;
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                } else if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+                }
+                if moved {
+                    self.flat_view = Some((zoom, Vec2::new(pan.x.rem_euclid(1.0), pan.y.rem_euclid(1.0))));
+                }
+                if resp.double_clicked() {
+                    self.flat_view = None;
+                    (zoom, pan) = (fit, Vec2::ZERO);
+                }
+                // mip level: about one map pixel (or more) per screen pixel
+                let texels_per_px = ft.n as f32 * zoom / (sw.width() * ppp);
+                let lvl = (texels_per_px.max(1.0).log2().floor() as usize).min(ft.levels.len() - 1);
+                let p = ui.painter_at(sw);
+                p.image(ft.levels[lvl].id(), sw, Rect::from_min_size(pan.to_pos2(), Vec2::splat(zoom)), Color32::WHITE);
                 if self.flat_edges {
                     let col = Color32::from_rgba_unmultiplied(255, 255, 255, 110);
-                    for i in 1..*copies {
-                        let t = i as f32 / k;
-                        let x = sw.left() + t * sw.width();
-                        let y = sw.top() + t * sw.height();
+                    for k in (pan.x.floor() as i32 + 1)..=((pan.x + zoom).ceil() as i32 - 1) {
+                        let x = sw.left() + (k as f32 - pan.x) / zoom * sw.width();
                         p.line_segment([Pos2::new(x, sw.top()), Pos2::new(x, sw.bottom())], Stroke::new(1.0, col));
+                    }
+                    for k in (pan.y.floor() as i32 + 1)..=((pan.y + zoom).ceil() as i32 - 1) {
+                        let y = sw.top() + (k as f32 - pan.y) / zoom * sw.height();
                         p.line_segment([Pos2::new(sw.left(), y), Pos2::new(sw.right(), y)], Stroke::new(1.0, col));
                     }
                 }
-                let shown = mm * k;
-                let text = if self.p.repeat == RepeatMode::Procedural {
-                    format!("Procedural texture: {:.0} mm, shown 2 × 2 so you can check that its edges wrap", mm)
+                // zoom presets, top right of the swatch
+                let centre = pan + Vec2::splat(zoom / 2.0);
+                let set = |z: f32| Some((z, centre - Vec2::splat(z / 2.0)));
+                let mut new_view = None;
+                let bw = 64.0;
+                let mut br = Rect::from_min_size(Pos2::new(sw.right() - 3.0 * (bw + 4.0), sw.top() + 6.0), Vec2::new(bw, 22.0));
+                if ui.put(br, egui::Button::new(format!("{}  6 × 6", icons::ZOOM_OUT)).small())
+                    .on_hover_text("Zoom out to 6 × 6 copies: repeats and tiling artefacts show up").clicked() {
+                    new_view = Some(set(6.0));
+                }
+                br = br.translate(Vec2::new(bw + 4.0, 0.0));
+                if ui.put(br, egui::Button::new(format!("{}  Fit", icons::SCAN)).small())
+                    .on_hover_text(format!("Back to {fit} × {fit}")).clicked() {
+                    new_view = Some(None);
+                }
+                br = br.translate(Vec2::new(bw + 4.0, 0.0));
+                if ui.put(br, egui::Button::new(format!("{}  1:1", icons::ZOOM_IN)).small())
+                    .on_hover_text("One map pixel per screen pixel: the full detail of the texture").clicked() {
+                    new_view = Some(set(one_to_one.clamp(zmin, zmax)));
+                }
+                if let Some(v) = new_view {
+                    self.flat_view = v.map(|(z, q)| (z, Vec2::new(q.x.rem_euclid(1.0), q.y.rem_euclid(1.0))));
+                }
+
+                let p = ui.painter();
+                let mm = ft.mm;
+                let shown = mm * zoom;
+                let z = trim_num((zoom * 10.0).round() / 10.0);
+                let what = if self.p.repeat == RepeatMode::Procedural {
+                    format!("Procedural texture: {:.0} mm", mm)
                 } else if self.p.synthesized() {
-                    format!("Large texture: {:.0} mm, shown 2 × 2 so you can check that its edges wrap", mm)
+                    format!("Large texture: {:.0} mm", mm)
                 } else {
-                    format!("Seamless tile: {:.1} mm, repeated 3 × 3", mm)
+                    format!("Seamless tile: {:.1} mm", mm)
+                };
+                let text = if zoom < 0.95 {
+                    format!("{what}, showing {:.0}% of one copy", zoom * 100.0)
+                } else if self.p.synthesized() {
+                    format!("{what}, shown {z} × {z} so you can check that its edges wrap")
+                } else {
+                    format!("{what}, repeated {z} × {z}")
                 };
                 let ty = sw.bottom() + 8.0;
                 p.text(Pos2::new(sw.left(), ty), egui::Align2::LEFT_TOP, text, egui::FontId::proportional(13.0), ui.visuals().text_color());
-                // scale bar
+                // scale bar, for the width actually shown
                 let bar_mm = nice_len(shown / 4.0);
                 let bar_px = bar_mm / shown * sw.width();
                 let by = ty + 26.0;
@@ -1269,8 +1432,16 @@ impl App {
                 p.line_segment([Pos2::new(x0 + bar_px, by - 5.0), Pos2::new(x0 + bar_px, by + 5.0)], st);
                 let lbl = if bar_mm >= 10.0 { format!("{} cm", trim_num(bar_mm / 10.0)) } else { format!("{} mm", trim_num(bar_mm)) };
                 p.text(Pos2::new(x0 + bar_px + 8.0, by), egui::Align2::LEFT_CENTER, lbl, egui::FontId::proportional(12.0), ui.visuals().weak_text_color());
+                let px_per_texel = one_to_one / zoom;
+                let detail = if px_per_texel >= 0.95 {
+                    format!("full map resolution ({} px), {} screen px per map px", ft.n, trim_num((px_per_texel * 10.0).round() / 10.0))
+                } else {
+                    format!("{:.0}% of map resolution ({} px)", px_per_texel * 100.0, ft.n)
+                };
+                p.text(Pos2::new(x0, by + 12.0), egui::Align2::LEFT_TOP, detail, egui::FontId::proportional(12.0), ui.visuals().weak_text_color());
             }
             None => {
+                let p = ui.painter();
                 p.rect_filled(sw, 4.0, Color32::from_gray(40));
                 p.text(sw.center(), egui::Align2::CENTER_CENTER, "Tiling preview appears after processing",
                     egui::FontId::proportional(14.0), Color32::GRAY);
@@ -1664,35 +1835,35 @@ fn best_res(px: f32) -> usize {
 
 // ------------------------------------------------------------------ flat tiling swatch
 
-/// Shaded, flat view of the current maps repeated `copies` x `copies` (size px square).
-/// Maps are filtered down to the copy size first, so fine grain doesn't alias.
-fn flat_swatch(m: &Maps, copies: usize, size: usize) -> ColorImage {
-    use image::{imageops, ImageBuffer, Rgb};
-    let cp = (size / copies).max(16) as u32;
-    let n = m.n as u32;
-    let base: ImageBuffer<Rgb<f32>, Vec<f32>> = ImageBuffer::from_raw(n, n, m.base.iter().flatten().copied().collect()).unwrap();
-    let nrm: ImageBuffer<Rgb<f32>, Vec<f32>> = ImageBuffer::from_raw(n, n, m.normal.iter().flatten().copied().collect()).unwrap();
-    let base = imageops::resize(&base, cp, cp, imageops::FilterType::Triangle);
-    let nrm = imageops::resize(&nrm, cp, cp, imageops::FilterType::Triangle);
+/// Shaded, flat view of one copy of the maps at full map resolution, then halved down to
+/// 64 px (2 x 2 box average, which keeps every level seamless).
+fn flat_pyramid(m: &Maps) -> Vec<ColorImage> {
+    use rayon::prelude::*;
+    let n = m.n;
     // raking light from the upper left, like a photo of a swatch on a table
     let l = { let v = [-0.55f32, 0.6, 0.58]; let k = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt(); [v[0] / k, v[1] / k, v[2] / k] };
-    let shaded: Vec<[u8; 3]> = base.pixels().zip(nrm.pixels()).map(|(b, nn)| {
-        let len = (nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]).sqrt().max(1e-6);
-        let d = ((nn[0] * l[0] + nn[1] * l[1] + nn[2] * l[2]) / len).max(0.0);
+    let mut lin: Vec<[f32; 3]> = m.base.par_iter().zip(m.normal.par_iter()).map(|(b, nn)| {
+        let d = (nn[0] * l[0] + nn[1] * l[1] + nn[2] * l[2]).max(0.0);
         let k = 0.3 + 0.85 * d;
-        [0, 1, 2].map(|c| (crate::pipeline::lin_to_srgb(b[c] * k) * 255.0 + 0.5) as u8)
+        [b[0] * k, b[1] * k, b[2] * k]
     }).collect();
-    let cpu = cp as usize;
-    let side = cpu * copies;
-    let mut rgb = vec![0u8; side * side * 3];
-    for y in 0..side {
-        for x in 0..side {
-            let px = shaded[(y % cpu) * cpu + (x % cpu)];
-            let i = (y * side + x) * 3;
-            rgb[i..i + 3].copy_from_slice(&px);
-        }
+    let to_img = |v: &[[f32; 3]], s: usize| {
+        let rgb: Vec<u8> = v.par_iter().flat_map_iter(|p| p.map(|c| (crate::pipeline::lin_to_srgb(c) * 255.0 + 0.5) as u8)).collect();
+        ColorImage::from_rgb([s, s], &rgb)
+    };
+    let mut out = vec![to_img(&lin, n)];
+    let mut s = n;
+    while s % 2 == 0 && s / 2 >= 64 {
+        let h = s / 2;
+        lin = (0..h * h).into_par_iter().map(|i| {
+            let (x, y) = (2 * (i % h), 2 * (i / h));
+            let q = [lin[y * s + x], lin[y * s + x + 1], lin[(y + 1) * s + x], lin[(y + 1) * s + x + 1]];
+            [0, 1, 2].map(|c| 0.25 * (q[0][c] + q[1][c] + q[2][c] + q[3][c]))
+        }).collect();
+        s = h;
+        out.push(to_img(&lin, s));
     }
-    ColorImage::from_rgb([side, side], &rgb)
+    out
 }
 
 fn dashed_rect(p: &egui::Painter, r: Rect, col: Color32) {

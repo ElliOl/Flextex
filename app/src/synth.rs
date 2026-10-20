@@ -595,10 +595,6 @@ fn wood_bands(low: &[Field], r: f32, f: f32, n: usize, seed: u64) -> Vec<Field> 
     }
     let rms = (shifts.iter().map(|s| s * s).sum::<f32>() / shifts.len().max(1) as f32).sqrt();
     let drift = (rms / strip as f32).clamp(0.03, 0.6);
-    if std::env::var("FLEXTEX_DEBUG").is_ok() {
-        eprintln!("wood bands: m {m} n {n} profile std {:?} shifts {shifts:?} drift {drift:.3}",
-            profiles[0].iter().map(|p| Field::from_vec(p.len(), 1, p.clone()).std()).collect::<Vec<_>>());
-    }
 
     // one periodic profile of length n per channel, from segments of different strips
     let ov = ((n / 8).min(m / 4)).max(8) as f32;
@@ -632,14 +628,15 @@ fn wood_bands(low: &[Field], r: f32, f: f32, n: usize, seed: u64) -> Vec<Field> 
         }).collect()
     }).collect();
 
-    // smooth periodic warp: a few low modes, mostly varying along the grain
+    // smooth periodic warp: the lowest modes only, falling off fast (1/ky^2) so the bands
+    // meander in broad arcs instead of zigzagging; kx != 0 bends neighbouring bands differently
     let tp = 2.0 * std::f32::consts::PI;
     let mut modes = vec![];
-    for ky in 1..=3i32 {
+    for ky in 1..=2i32 {
         for kx in -1..=1i32 {
             let j = (ky * 3 + kx + 1) as u64;
             let g = (rand01(seed ^ 0xA11, j) - 0.5) * 2.0;
-            let amp = g / ky as f32 * if kx == 0 { 1.0 } else { 0.5 };
+            let amp = g / (ky * ky) as f32 * if kx == 0 { 1.0 } else { 0.7 };
             modes.push((kx as f32, ky as f32, amp, tp * rand01(seed ^ 0xF1, j)));
         }
     }
@@ -1054,20 +1051,8 @@ pub fn procedural(photo: &Photo, q: &Params, a: &StageA, b: &StageB, mm_per_src_
     // wood: growth-ring bands on tone and colour
     if !low.is_empty() {
         let bands = wood_bands(&low, rot, f, n, seed);
-        if let Ok(dir) = std::env::var("FLEXTEX_DEBUG") {
-            let b = &bands[0];
-            let (m0, s0) = (b.mean(), b.std().max(1e-9));
-            let img = image::GrayImage::from_fn(n as u32, n as u32, |x, y| image::Luma([((b.d[y as usize * n + x as usize] - m0) / s0 * 40.0 + 128.0).clamp(0.0, 255.0) as u8]));
-            let _ = img.save(std::path::Path::new(&dir).join("bands_tone.png"));
-            eprintln!("fibre tone std {:.4}", out[1].std());
-        }
         for (c, band) in bands.iter().enumerate() {
             out[c + 1].d.par_iter_mut().zip(band.d.par_iter()).for_each(|(v, b)| *v += b);
-        }
-        if std::env::var("FLEXTEX_DEBUG").is_ok() {
-            let sig = (2.5 * period).clamp(3.0, m as f32 / 12.0);
-            eprintln!("tone low-pass std: photo {:.4} (+hi {:.4}), output {:.4}; output total {:.4}",
-                low[0].std(), resampled[1].std(), dsp::blur_wrap(&out[1], sig).std(), out[1].std());
         }
     }
     if turn {
