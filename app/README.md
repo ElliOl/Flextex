@@ -1,0 +1,146 @@
+# Flextex app
+
+Desktop app (Rust + egui) that turns a close-up photo of a material into a tileable PBR material for KeyShot.
+It runs on macOS and Windows and needs no GPU-specific code. The preview is a small built-in ray tracer.
+
+## Build & run
+
+```bash
+cargo run --release
+```
+
+On Windows, install Rust from https://rustup.rs, then run the same command. That produces `target\release\flextex.exe`.
+HEIC photos open directly on macOS (via the system's `sips`). On Windows, export them as JPG or PNG first.
+
+Headless use, for batches or scripting:
+
+```bash
+cargo run --release -- --cli photo.jpg out_dir --kind leather --color 9CAF88 --res 2048 --name sage_leather
+```
+
+Several photos before the output folder switch to multi-light capture (see below). Lights are auto-detected
+unless given: `--lights 0,90,180@30,auto` sets each photo's light direction (degrees, `az` or `az@elevation`),
+`--elev 40` sets the default lamp height, and `--depth 0.4` overrides the measured relief depth:
+
+```bash
+cargo run --release -- --cli shot1.jpg shot2.jpg shot3.jpg shot4.jpg out_dir --color 9CAF88 --name sage_leather
+```
+
+`--kind` takes any material type name: leather, fabric, velvet, wood, stone, ceramic, plasticmatte, plasticgloss,
+rubber, paint, powdercoat, carpaint, anodized, metal, chrome, clear, translucent, emissive, paper, other.
+
+## Workflow
+
+1. **Open or drop a photo.** A short setup asks what the material is, its real colour, and the size of the grain.
+2. **The material type sets every default.** That covers roughness range, relief depth, metalness, coat, transmission
+   (clear), subsurface (translucent), sheen (fabric) and emission. You can change the type later; it re-applies the
+   defaults but keeps your colour.
+3. **Tweak and watch the preview.** On *Photo & crop*, drag the square (or its corner handles) to choose the area;
+   the flat swatch next to the photo shows the current result repeated, so you can judge the tiling. Drag on the preview to move the light; dragging past the faint ring puts it behind
+   the object (backlight). The *Photo & crop* tab lets you move the source square; *Maps* shows the textures.
+4. **Export.** Everything in the UI goes into the files.
+
+| Export | Use in KeyShot |
+|---|---|
+| `<name>_u3m/<name>.u3m` | Library › Materials › Import (the `.mtl .kmp .axf .u3m` dialog). Keep it in its folder. |
+| `<name>.glb` | File › Import. A 30 cm plane carrying the full material, including glTF coat/transmission/sheen/emission extensions. |
+| PNG set | Material Graph by hand: basecolor, normal_gl (or normal_dx), roughness, ao, 16-bit height, metallic, ORM. |
+| `<name>.mtlx` | MaterialX with an OpenPBR Surface, for other tools. |
+| `<name>_settings.json` | The settings used, for reproducing the material. |
+
+U3M has no emission slot, so use the .glb or .mtlx for emissive materials. Displacement is left out of the U3M by
+default (tick *include displacement* to add it). *Depth (mm)* drives the normal strength and the height map's range.
+
+## Repeat modes
+
+**Repeat & crop** (near the top of the side panel) picks how the texture is laid out, next to the crop size:
+
+| Mode | What it is | Best for |
+|---|---|---|
+| **Seamless tile** | The crop itself, edges blended (*Seam blend* 2–75 % of the crop) | Most faithful up close; small parts |
+| **Large, from photo patches** | One big texture quilted from the photo along hidden seams | Big surfaces where real detail matters |
+| **Procedural, from photo statistics** | Generated to match the photo's spectrum, depth distribution and colour; exactly periodic | No seams or patches at any size; very even surfaces |
+
+Procedural uses random-phase synthesis with one noise field shared by height, tone and colour (so grooves stay as dark
+as in the photo), then matches the height histogram (*Groove sharpness*). It keeps grain size and depth but not
+individual cells or occasional creases, so it reads slightly softer than the photo. CLI: `--procedural 300`.
+
+### Large, from photo patches
+
+A small tile repeats every few centimetres, which shows on big surfaces. This mode grows one
+texture covering a real area (e.g. 300 mm for a seat panel) from patches of the photo, so nothing repeats inside it.
+
+- It works on the recovered surface (height, tone, colour) before the maps are made, so normal, roughness, AO, height
+  and base colour all line up.
+- Patches are matched on their overlaps and joined along minimum-error seams (image quilting), then the edges are
+  wrapped the same way, so the big texture still tiles seamlessly if an object is larger than its coverage.
+- **Variation** picks a different arrangement. **Allow 180° turns** adds variety; turn it off for directional
+  materials (wood, weaves, brushed metal). **Source area** sets how much of the photo around the crop is used.
+- Exports go up to 8192 px. The panel shows the photo's detail (mm per pixel) against the export's, so you can pick
+  a size that keeps the grain sharp without wasting space. Everything downstream (colour adjust, export formats) is
+  unchanged; the exported size is the coverage.
+- CLI: `--unique 300 --seed 2 --res 4096`.
+
+Best for random materials: leather, stone, concrete, plaster, paper. Truly periodic ones (weaves, knurling,
+perforations) are better as tiles.
+
+## Multi-light capture (photometric stereo)
+
+A single photo only shows slopes along its light, so detail across the light has to be guessed. With 3–6 photos of the
+same spot, each lit from a different side, Flextex measures the surface instead: true normals, the colour without
+shading, and the depth of the relief in millimetres. Use **Open multiple photos…** (or drop several files at once).
+
+**How to shoot it**
+
+1. **Fix the phone.** Put it on a tripod or a stack of books, pointing straight down at the material, and keep it
+   there for every shot. Use the self-timer or a remote (volume button on earbuds) so tapping doesn't nudge it.
+   Lock focus and exposure (long-press on the screen on iPhone / Android) so all shots match. Alignment absorbs a few
+   pixels of jitter, but only with 4+ photos and only shifts, not rotation or zoom.
+2. **One light, in a dark room.** Switch off the room lights and close the blinds. Use one small lamp: a phone torch,
+   a desk lamp or an LED panel. Its colour doesn't matter (you give the real colour as a hex value anyway), but it
+   must be the same lamp for every shot.
+3. **Move only the light.** Put the lamp about 1 m from the sample, at roughly 45° height (as high as it is far
+   away), and take one shot from each side: right, bottom, left, top. Four shots 90° apart is the standard set.
+   5–6 shots (add the diagonals) make it more robust, especially on glossy materials. Keep the lamp height similar
+   between shots. A lower lamp (25–35°) brings out shallow grain, but casts more shadow.
+4. **No flash, no HDR, no portrait mode.** They change the lighting or blend shots. Shoot JPG or HEIC at
+   full resolution.
+5. **Keep the sample flat and still,** and fill the frame with it. A ruler at the edge of the frame helps you set the
+   crop width later.
+
+**What you see in the app**
+
+- The **Lights** panel lists each photo with a thumbnail, the detected direction (*from* angle, 0° = from the right,
+  90° = from the bottom of the photo) and lamp height, and the alignment shift. Tick *Override* to type the direction
+  yourself if a detection looks wrong. The *Photo & crop* tab draws one numbered arrow per light.
+- The **PHOTOMETRIC · fit x%** badge is how far the photos are from "one colour + one surface tilt per pixel"
+  (relative RMS). Under ~6% (green) is a good capture. Higher means a light direction is off, the camera moved, or
+  the surface is glossy. With exactly 3 photos the fit is always exact, so there is nothing to check: shoot a 4th.
+- **Depth** starts at the measured relief (6σ in mm). It depends on your scale setting and on the lamp height. The
+  height setting fixes the average; the relative heights of the lights are fitted.
+- Shadows and highlights are rejected per pixel (the darkest/brightest samples, as long as 3 remain), so glossy
+  leather works, but very shiny or metallic surfaces still break the model. Directions are detected from the
+  shading's orientation, plus the lamp's brightness falloff across the frame to tell which end is lit, and are then
+  refined by the fit.
+
+Everything after the solve (seamless tiling, maps, all exports) is the same as for a single photo. The single-photo
+path is unchanged.
+
+## Code map
+
+- `pipeline.rs`: photo → delighting → seamless tile → height (shape-from-shading + cavity) → maps. Cached in stages.
+- `photometric.rs`: multi-light capture: alignment, light detection, per-pixel photometric stereo with shadow/highlight
+  rejection, Frankot–Chellappa height. Plugs into `pipeline.rs` as stage A/B. `cargo test --release photometric`
+  renders a known surface under 4 lights and checks the recovered normals (< 5°; about 0.7° in practice).
+- `material.rs`: material types and OpenPBR-style properties.
+- `synth.rs`: large textures: quilting with min-cut seams and wrap-around edges, and procedural random-phase
+  synthesis with histogram matching.
+- `icons.rs`: Lucide icon glyphs (bundled font `assets/lucide.ttf`, ISC licence in `assets/LUCIDE_LICENSE`). No emoji
+  fonts are loaded.
+- `grade.rs`: base-colour adjustments (levels, contrast, hue/saturation/vibrance, 8-band HSL, colorize, blur, sharpen).
+- `preview.rs`: analytic ray tracer for the viewport: sphere or hovering cube, 6 light rigs with soft shadows, 6 floors
+  (incl. reflective), scale ruler; GGX, coat, transmission, subsurface glow, sheen, emission, mipmaps.
+- `export.rs`: PNG, U3M 1.1/1.0 + U3MA, glTF binary, MaterialX.
+- `worker.rs`: background processing and render threads ("latest request wins").
+- `app.rs`: UI. `FLEXTEX_AUTOTEST="<photo>;<dir>"` drives it end to end and saves screenshots plus an export
+  (`"<a.jpg>|<b.jpg>|<c.jpg>;<dir>"` for a multi-light set).

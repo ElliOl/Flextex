@@ -1,0 +1,35 @@
+#!/bin/bash
+# Flextex launcher: rebuilds the app if its source changed, then starts it.
+# Lives in Flextex.app next to the app/ folder; move them together.
+export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$PATH"
+ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+APP="$ROOT/app"
+BIN="$APP/target/release/flextex"
+LOG="$HOME/Library/Logs/Flextex-build.log"
+
+alert() { osascript -e "display alert \"$1\" message \"$2\" as critical" >/dev/null 2>&1; }
+
+cd "$APP" || { alert "Flextex" "Can't find the app folder next to Flextex.app ($APP)."; exit 1; }
+
+if ! command -v cargo >/dev/null 2>&1; then
+  # no Rust: run an existing build if there is one, otherwise explain what to install
+  [ -x "$BIN" ] && exec "$BIN"
+  alert "Flextex needs Rust to build" "Install it once with: brew install rust  (or: curl https://sh.rustup.rs -sSf | sh). Then double-click Flextex again."
+  exit 1
+fi
+
+# tell the user when a (possibly slow) rebuild is needed
+if [ ! -x "$BIN" ] || [ -n "$(find src Cargo.toml -newer "$BIN" -print -quit 2>/dev/null)" ]; then
+  osascript -e 'display notification "Building the latest version… (first build can take a few minutes)" with title "Flextex"' >/dev/null 2>&1
+fi
+
+if ! cargo build --release >"$LOG" 2>&1; then
+  msg="$(grep -m1 -A4 '^error' "$LOG" | tr '"' "'" | head -c 600)"
+  if [ -x "$BIN" ]; then
+    alert "Flextex: build failed, opening the last working version" "$msg  (full log: ~/Library/Logs/Flextex-build.log)"
+  else
+    alert "Flextex didn't build" "$msg  (full log: ~/Library/Logs/Flextex-build.log)"
+    exit 1
+  fi
+fi
+exec "$BIN"

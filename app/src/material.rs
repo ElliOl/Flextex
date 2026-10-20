@@ -1,0 +1,183 @@
+//! Material model: an OpenPBR-style parameter set (what KeyShot, U3M, glTF and MaterialX all map to)
+//! plus material-type presets that set both these values and the texture-recovery settings.
+
+use crate::pipeline::Params;
+use crate::synth::Structure;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Leather,
+    Fabric,
+    Velvet,
+    Wood,
+    Stone,
+    Ceramic,
+    PlasticMatte,
+    PlasticGloss,
+    Rubber,
+    Paint,
+    PowderCoat,
+    CarPaint,
+    Anodized,
+    Metal,
+    Chrome,
+    Clear,
+    Translucent,
+    Emissive,
+    Paper,
+    Other,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 20] = [
+        Kind::Leather, Kind::Fabric, Kind::Velvet, Kind::Wood, Kind::Stone, Kind::Ceramic,
+        Kind::PlasticMatte, Kind::PlasticGloss, Kind::Rubber, Kind::Paint, Kind::PowderCoat, Kind::CarPaint,
+        Kind::Anodized, Kind::Metal, Kind::Chrome, Kind::Clear, Kind::Translucent, Kind::Emissive,
+        Kind::Paper, Kind::Other,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Leather => "Leather / leatherette",
+            Kind::Fabric => "Fabric / woven textile",
+            Kind::Velvet => "Velvet / suede / felt",
+            Kind::Wood => "Wood",
+            Kind::Stone => "Stone / concrete / plaster",
+            Kind::Ceramic => "Glazed ceramic",
+            Kind::PlasticMatte => "Plastic, matte / textured",
+            Kind::PlasticGloss => "Plastic, glossy",
+            Kind::Rubber => "Rubber / silicone",
+            Kind::Paint => "Paint (gloss / satin)",
+            Kind::PowderCoat => "Powder coat",
+            Kind::CarPaint => "Car paint (metallic + clear coat)",
+            Kind::Anodized => "Anodized aluminium",
+            Kind::Metal => "Bare / brushed metal",
+            Kind::Chrome => "Chrome / polished metal",
+            Kind::Clear => "Clear glass / clear plastic",
+            Kind::Translucent => "Translucent / frosted plastic",
+            Kind::Emissive => "Emissive (LED, backlit, screen)",
+            Kind::Paper => "Paper / card",
+            Kind::Other => "Other",
+        }
+    }
+    pub fn hint(self) -> &'static str {
+        match self {
+            Kind::Leather => "Uniform colour; the grain is geometry. Satin sheen.",
+            Kind::Fabric => "Weave is directional; yarn colour varies. Soft sheen at grazing angles.",
+            Kind::Velvet => "Strong rim sheen from the pile; very rough.",
+            Kind::Wood => "Colour variation IS the grain; relief is shallow. Optional lacquer coat.",
+            Kind::Stone => "Deep, rough relief with real colour speckle.",
+            Kind::Ceramic => "Colour body under a glossy glaze (clear coat).",
+            Kind::PlasticMatte => "Moulded texture, dielectric, satin.",
+            Kind::PlasticGloss => "Smooth, glossy dielectric.",
+            Kind::Rubber => "Very rough, dark-ish, slight soft sheen.",
+            Kind::Paint => "Dielectric paint film; texture is the brush/roller pattern.",
+            Kind::PowderCoat => "Fine orange-peel texture, satin dielectric.",
+            Kind::CarPaint => "Metallic base under a glossy clear coat.",
+            Kind::Anodized => "Metallic; the dye colours the reflection itself.",
+            Kind::Metal => "Metallic; colour comes from the metal.",
+            Kind::Chrome => "Mirror-like metal; texture only in the normals.",
+            Kind::Clear => "Transmissive; the colour tints light passing through.",
+            Kind::Translucent => "Light scatters inside (subsurface); soft glow when backlit.",
+            Kind::Emissive => "Gives off light; texture can mask the glow.",
+            Kind::Paper => "Very matte, fine fibres, a little translucent.",
+            Kind::Other => "Neutral starting point.",
+        }
+    }
+}
+
+/// Scalar (non-texture) material properties, OpenPBR naming.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Props {
+    pub metalness: f32,
+    pub specular_weight: f32,
+    pub ior: f32,
+    pub coat_weight: f32,
+    pub coat_roughness: f32,
+    pub transmission_weight: f32,
+    pub subsurface_weight: f32,
+    pub subsurface_radius_mm: f32,
+    pub sheen_weight: f32,
+    pub sheen_roughness: f32,
+    pub emission_strength: f32, // relative units (1 = about as bright as a lit white surface)
+    pub emission_color: [u8; 3],
+    pub emission_textured: bool, // modulate emission by the base colour texture
+    pub depth_mm: f32, // peak-to-valley relief (6 sigma of height): drives normals, height & displacement
+}
+
+impl Default for Props {
+    fn default() -> Self {
+        Props {
+            metalness: 0.0, specular_weight: 1.0, ior: 1.5, coat_weight: 0.0, coat_roughness: 0.05,
+            transmission_weight: 0.0, subsurface_weight: 0.0, subsurface_radius_mm: 2.0, sheen_weight: 0.0,
+            sheen_roughness: 0.4, emission_strength: 0.0, emission_color: [255, 255, 255], emission_textured: true,
+            depth_mm: 0.3,
+        }
+    }
+}
+
+/// Apply a material type: sets scalar props and the look-related texture settings.
+/// Crop, colour, light and scale choices are left alone.
+pub fn apply_kind(kind: Kind, p: &mut Params, m: &mut Props) {
+    *m = Props::default();
+    // (rough peak, rough crevice, sfs_mix, iso, tone, photo colour var, ao, grain mm, depth mm)
+    let t = match kind {
+        Kind::Leather => (0.52, 0.72, 0.8, 0.5, 0.25, 0.0, 0.6, 1.3, 0.221),
+        Kind::Fabric => (0.75, 0.92, 0.6, 0.2, 0.30, 0.6, 0.8, 0.8, 0.176),
+        Kind::Velvet => (0.85, 0.95, 0.5, 0.5, 0.15, 0.4, 0.5, 0.3, 0.0294),
+        Kind::Wood => (0.45, 0.65, 0.6, 0.0, 0.10, 1.0, 0.3, 3.0, 0.216),
+        Kind::Stone => (0.72, 0.92, 0.7, 0.5, 0.20, 0.9, 0.7, 2.0, 0.49),
+        Kind::Ceramic => (0.35, 0.50, 0.7, 0.5, 0.05, 0.8, 0.2, 1.0, 0.0588),
+        Kind::PlasticMatte => (0.40, 0.58, 0.8, 0.5, 0.10, 0.1, 0.4, 0.5, 0.0588),
+        Kind::PlasticGloss => (0.08, 0.16, 0.8, 0.5, 0.05, 0.1, 0.2, 0.5, 0.0245),
+        Kind::Rubber => (0.75, 0.90, 0.8, 0.5, 0.10, 0.1, 0.5, 0.6, 0.0882),
+        Kind::Paint => (0.20, 0.35, 0.8, 0.5, 0.05, 0.2, 0.3, 1.0, 0.0588),
+        Kind::PowderCoat => (0.38, 0.50, 0.8, 0.5, 0.05, 0.1, 0.2, 0.6, 0.049),
+        Kind::CarPaint => (0.35, 0.45, 0.8, 0.5, 0.02, 0.1, 0.1, 0.5, 0.0118),
+        Kind::Anodized => (0.28, 0.40, 0.8, 0.5, 0.05, 0.2, 0.2, 0.3, 0.0181),
+        Kind::Metal => (0.25, 0.45, 0.8, 0.5, 0.05, 0.5, 0.3, 0.5, 0.049),
+        Kind::Chrome => (0.03, 0.08, 0.8, 0.5, 0.0, 0.1, 0.1, 0.5, 0.0176),
+        Kind::Clear => (0.02, 0.10, 0.8, 0.5, 0.0, 0.0, 0.0, 0.8, 0.0588),
+        Kind::Translucent => (0.40, 0.60, 0.8, 0.5, 0.05, 0.1, 0.1, 0.5, 0.049),
+        Kind::Emissive => (0.40, 0.60, 0.7, 0.5, 0.05, 0.8, 0.1, 0.5, 0.0343),
+        Kind::Paper => (0.80, 0.92, 0.6, 0.5, 0.15, 0.7, 0.4, 0.3, 0.0294),
+        Kind::Other => (0.50, 0.70, 0.7, 0.5, 0.20, 0.5, 0.5, 1.0, 0.147),
+    };
+    p.rough_peak = t.0;
+    p.rough_crevice = t.1;
+    p.sfs_mix = t.2;
+    p.iso = t.3;
+    p.tone_from_height = t.4;
+    p.photo_color_var = t.5;
+    p.ao = t.6;
+    p.grain_mm = t.7;
+    m.depth_mm = t.8;
+    // quilting may rotate patches only where the material has no direction
+    p.synth_rotate = !matches!(kind, Kind::Wood | Kind::Fabric | Kind::Metal);
+    // what the procedural engine builds on top of the photo's statistics
+    p.proc_structure = match kind {
+        Kind::Wood => Structure::Grain,
+        Kind::Fabric => Structure::Weave,
+        Kind::Leather => Structure::Cells,
+        Kind::Stone => Structure::Flecks,
+        _ => Structure::Plain,
+    };
+    match kind {
+        Kind::Leather => m.sheen_weight = 0.15,
+        Kind::Fabric => { m.sheen_weight = 0.5; m.sheen_roughness = 0.5; }
+        Kind::Velvet => { m.sheen_weight = 1.0; m.sheen_roughness = 0.3; m.specular_weight = 0.4; }
+        Kind::Wood => { m.coat_weight = 0.0; m.coat_roughness = 0.15; }
+        Kind::Ceramic => { m.coat_weight = 1.0; m.coat_roughness = 0.03; }
+        Kind::PlasticGloss => m.ior = 1.49,
+        Kind::Rubber => { m.specular_weight = 0.6; m.sheen_weight = 0.1; m.ior = 1.52; }
+        Kind::Paint => m.ior = 1.5,
+        Kind::CarPaint => { m.metalness = 0.6; m.coat_weight = 1.0; m.coat_roughness = 0.02; }
+        Kind::Anodized => m.metalness = 1.0,
+        Kind::Metal => m.metalness = 1.0,
+        Kind::Chrome => m.metalness = 1.0,
+        Kind::Clear => { m.transmission_weight = 1.0; m.ior = 1.5; }
+        Kind::Translucent => { m.subsurface_weight = 0.8; m.subsurface_radius_mm = 4.0; m.transmission_weight = 0.0; }
+        Kind::Emissive => { m.emission_strength = 1.0; m.emission_textured = true; }
+        Kind::Paper => { m.subsurface_weight = 0.2; m.subsurface_radius_mm = 0.5; m.specular_weight = 0.5; }
+        _ => {}
+    }
+}

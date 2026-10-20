@@ -1,0 +1,8 @@
+.venv/
+out/
+dist/
+app/target/
+app/target-win/
+.DS_Store
+__pycache__/
+*.pyc
