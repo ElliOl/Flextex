@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build Flextex for macOS + Windows and zip it for sharing.
-#   ./release.sh   ->  dist/Flextex-Windows-<date>.zip  (exe + README + manual + sample photo)
-#                      dist/Flextex-mac-<date>.zip      (Rust source + Flextex.app launcher + manual, no build output)
+#   ./release.sh   ->  dist/Flextex-Windows-<version>.zip  (exe + README + manual + sample photo)
+#                      dist/Flextex-mac-<version>.zip   (Rust source + Flextex.app launcher + manual, no build output)
 # Needs: Homebrew Rust (mac build), rustup with the x86_64-pc-windows-gnu target, and mingw-w64:
 #   brew install rust mingw-w64
 #   curl https://sh.rustup.rs -sSf | sh -s -- -y --no-modify-path --profile minimal
@@ -10,7 +10,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP="$ROOT/app"
 DIST="$ROOT/dist"
-VER="$(date +%Y%m%d)"
+VER="$(sed -n 's/^version = "\(.*\)"/\1/p' "$APP/Cargo.toml" | head -1)"   # the app version, from Cargo.toml
 WINCARGO="$HOME/.cargo/bin/cargo"
 
 command -v x86_64-w64-mingw32-gcc >/dev/null || { echo "missing mingw-w64: brew install mingw-w64"; exit 1; }

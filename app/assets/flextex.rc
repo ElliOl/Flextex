@@ -1,1 +1,25 @@
 1 ICON "flextex.ico"
+
+// shown in Explorer: Properties > Details. Keep in step with the version in Cargo.toml.
+1 VERSIONINFO
+FILEVERSION 0,0,2,0
+PRODUCTVERSION 0,0,2,0
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "CompanyName", ""
+      VALUE "FileDescription", "Flextex: photo to tileable PBR material"
+      VALUE "FileVersion", "0.0.2"
+      VALUE "InternalName", "flextex"
+      VALUE "OriginalFilename", "flextex.exe"
+      VALUE "ProductName", "Flextex"
+      VALUE "ProductVersion", "0.0.2"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

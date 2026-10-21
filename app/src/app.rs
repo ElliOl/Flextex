@@ -896,12 +896,19 @@ impl eframe::App for App {
             .show(ui, |ui| {
                 self.open_buttons(ui);
                 ui.add_space(4.0);
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    // the scrollbar's strip is always kept free, so nothing moves when it appears
-                    egui::Frame::NONE.inner_margin(egui::Margin { left: 0, right: 12, top: 0, bottom: 0 }).show(ui, |ui| {
-                        let (p, r) = self.controls(ui);
-                        process |= p;
-                        render |= r;
+                // the version, pinned under the settings
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                    ui.label(egui::RichText::new(concat!("Flextex ", env!("CARGO_PKG_VERSION"), " · experimental"))
+                        .size(11.5).color(crate::theme::of(ui).gray(10)));
+                    ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            // the scrollbar's strip is always kept free, so nothing moves when it appears
+                            egui::Frame::NONE.inner_margin(egui::Margin { left: 0, right: 12, top: 0, bottom: 0 }).show(ui, |ui| {
+                                let (p, r) = self.controls(ui);
+                                process |= p;
+                                render |= r;
+                            });
+                        });
                     });
                 });
             });

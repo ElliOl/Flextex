@@ -24,8 +24,10 @@ option. If so, ask IT to allow-list flextex.exe, or get a signed build
 
 2. REQUIREMENTS
 ---------------
-- Windows 10 or 11, 64-bit.
-- A GPU driver with OpenGL 2.0 or newer. Any normal laptop or desktop has this.
+- Windows 10 or 11, 64-bit (x64). ARM laptops (Snapdragon, Surface) need
+  Windows 11: it runs this x64 build through its built-in emulation, a bit
+  slower. Windows 10 on ARM can't run it.
+- A GPU driver with DirectX 12 or Vulkan. Any normal laptop or desktop has this.
   Over Remote Desktop, or on some virtual machines, the window may fail to
   open. Run it locally instead.
 - No other installs needed.
