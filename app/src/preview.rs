@@ -700,6 +700,8 @@ impl<'a> Scene<'a> {
         let (base, nt, rough_t, ao) = self.tex.sample(hit.u, hit.v);
         let ng = hit.n;
         let n = (hit.tg * nt.0 + hit.bt * nt.1 + ng * nt.2).norm();
+        // the coat's normal: smooth over the relief (a thick coat) up to following it (a thin one)
+        let cn = if p.coat_texture > 0.0 { (ng * (1.0 - p.coat_texture) + n * p.coat_texture).norm() } else { ng };
         let pos = hit.p;
         let vdir = -view;
         let nv = n.dot(vdir).max(1e-4);
@@ -735,11 +737,11 @@ impl<'a> Scene<'a> {
                 spec = add(spec, mul(li, sc(fs, dd * g / (4.0 * nv * nl.max(1e-4)) * nl)));
                 sheen_l += l.intensity * vis * (0.5 + 0.8 * nl);
                 if p.coat_weight > 0.0 {
-                    let cnl = ng.dot(ld).max(0.0);
-                    let ch = ng.dot(h).max(0.0);
+                    let cnl = cn.dot(ld).max(0.0);
+                    let ch = cn.dot(h).max(0.0);
                     let ca2 = (p.coat_roughness.clamp(0.02, 1.0) + l.radius * 0.5).min(1.0).powi(4);
                     let cd = ca2 / (PI * (ch * ch * (ca2 - 1.0) + 1.0).powi(2));
-                    coat_l += cd * 0.04 * cnl * l.intensity * vis / (4.0 * ng.dot(vdir).max(1e-4) * cnl.max(1e-3));
+                    coat_l += cd * 0.04 * cnl * l.intensity * vis / (4.0 * cn.dot(vdir).max(1e-4) * cnl.max(1e-3));
                 }
             }
             if p.subsurface_weight > 0.0 {
@@ -791,11 +793,11 @@ impl<'a> Scene<'a> {
         let body = lerp(sc(diffuse, 1.0 - dielectric_f), sc(trans, 1.0 - dielectric_f), p.transmission_weight);
         let mut c = add(add(sc(body, 1.0 - metal), spec), sheen);
 
-        // ---- clear coat on the smooth geometric normal
+        // ---- clear coat, on the smooth geometric normal or following the relief
         if p.coat_weight > 0.0 {
-            let cnv = ng.dot(vdir).max(1e-4);
+            let cnv = cn.dot(vdir).max(1e-4);
             let cf = schlick(0.04, cnv) * p.coat_weight;
-            let cr = reflect(view, ng);
+            let cr = reflect(view, cn);
             let crefl = if depth < 1 { self.background(pos + ng * 2e-3, cr, p.coat_roughness, depth + 1) } else { self.sky(cr) };
             c = add(sc(c, 1.0 - cf), add(sc(crefl, cf), [coat_l * p.coat_weight; 3]));
         }

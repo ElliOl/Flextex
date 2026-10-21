@@ -304,30 +304,49 @@ pub fn pip(ui: &mut egui::Ui, changed: bool) -> bool {
 /// to the handle, a word at each end. Then the label and the changed dot. Returns true when changed.
 #[allow(clippy::too_many_arguments)]
 pub fn balance(ui: &mut egui::Ui, v: &mut f32, max: f32, left: &str, right: &str, label: &str, tip: &str, default: f32) -> bool {
+    ends(ui, v, -max..=max, left, right, label, tip, default)
+}
+
+/// A slider between two named ends, with no number: a word at each end, the fill running from 0
+/// to the handle (from the middle, with a tick there, when the range spans 0). Then the label and
+/// the changed dot. Returns true when changed.
+#[allow(clippy::too_many_arguments)]
+pub fn ends(ui: &mut egui::Ui, v: &mut f32, range: std::ops::RangeInclusive<f32>, left: &str, right: &str,
+            label: &str, tip: &str, default: f32) -> bool {
     let pal = theme::of(ui);
+    let (lo, hi) = (*range.start(), *range.end());
     ui.horizontal(|ui| {
         let mut ch = false;
         let small = FontId::proportional(11.5);
-        ui.label(egui::RichText::new(left).font(small.clone()).color(pal.gray(10)));
-        let size = Vec2::new(ui.spacing().slider_width, ui.spacing().interact_size.y);
+        // as wide as a slider with its number box, so the label lines up with the sliders' labels;
+        // the end words sit inside that span, the track between them
+        let s = ui.spacing();
+        let size = Vec2::new(s.slider_width + s.item_spacing.x + s.interact_size.x, s.interact_size.y);
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
-        let track = rect.shrink2(Vec2::new(7.0, 0.0));
+        let (lg, rg) = (ui.painter().layout_no_wrap(left.to_string(), small.clone(), pal.gray(10)),
+                        ui.painter().layout_no_wrap(right.to_string(), small, pal.gray(10)));
+        let track = Rect::from_min_max(Pos2::new(rect.left() + lg.size().x + 6.0 + 7.0, rect.top()),
+                                       Pos2::new(rect.right() - rg.size().x - 6.0 - 7.0, rect.bottom()));
         if let Some(pos) = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked()) {
             let t = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
-            *v = ((t * 2.0 - 1.0) * max * 100.0).round() / 100.0;
+            *v = ((lo + t * (hi - lo)) * 100.0).round() / 100.0;
             ch = true;
         }
         let p = ui.painter();
         let cy = rect.center().y;
+        let at = |v: f32| track.left() + ((v - lo) / (hi - lo)).clamp(0.0, 1.0) * track.width();
         let rail = Rect::from_min_max(Pos2::new(track.left(), cy - 2.5), Pos2::new(track.right(), cy + 2.5));
         p.rect_filled(rail, 2.5, pal.gray(4));
-        let x = track.center().x + (*v / max).clamp(-1.0, 1.0) * track.width() / 2.0;
-        let fill = Rect::from_min_max(Pos2::new(x.min(track.center().x), cy - 2.5), Pos2::new(x.max(track.center().x), cy + 2.5));
+        let (x, x0) = (at(*v), at(0.0));
+        let fill = Rect::from_min_max(Pos2::new(x.min(x0), cy - 2.5), Pos2::new(x.max(x0), cy + 2.5));
         p.rect_filled(fill, 2.5, pal.accent(8));
-        p.vline(track.center().x, (cy - 6.0)..=(cy + 6.0), Stroke::new(1.0, pal.gray(8)));
+        if lo < 0.0 && hi > 0.0 {
+            p.vline(x0, (cy - 6.0)..=(cy + 6.0), Stroke::new(1.0, pal.gray(8)));
+        }
         let w = ui.style().interact(&resp);
         p.circle(Pos2::new(x, cy), size.y * 0.32, w.bg_fill, Stroke::new(1.5, pal.gray(11)));
-        ui.label(egui::RichText::new(right).font(small).color(pal.gray(10)));
+        p.galley(Pos2::new(rect.left(), cy - lg.size().y / 2.0), lg, pal.gray(10));
+        p.galley(Pos2::new(rect.right() - rg.size().x, cy - rg.size().y / 2.0), rg, pal.gray(10));
         let lr = ui.label(label);
         if !tip.is_empty() {
             resp.on_hover_text(tip);

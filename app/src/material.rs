@@ -93,6 +93,7 @@ pub enum Knob {
     Ior,
     Coat,
     CoatRoughness,
+    CoatTexture,
     Sheen,
     SheenRoughness,
     Transmission,
@@ -102,9 +103,9 @@ pub enum Knob {
 }
 
 impl Knob {
-    pub const ALL: [Knob; 11] = [
-        Knob::Metalness, Knob::Specular, Knob::Ior, Knob::Coat, Knob::CoatRoughness, Knob::Sheen,
-        Knob::SheenRoughness, Knob::Transmission, Knob::Subsurface, Knob::Scatter, Knob::Emission,
+    pub const ALL: [Knob; 12] = [
+        Knob::Metalness, Knob::Specular, Knob::Ior, Knob::Coat, Knob::CoatRoughness, Knob::CoatTexture,
+        Knob::Sheen, Knob::SheenRoughness, Knob::Transmission, Knob::Subsurface, Knob::Scatter, Knob::Emission,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -113,6 +114,7 @@ impl Knob {
             Knob::Ior => "IOR",
             Knob::Coat => "Clear coat",
             Knob::CoatRoughness => "Coat roughness",
+            Knob::CoatTexture => "Coat thickness",
             Knob::Sheen => "Sheen",
             Knob::SheenRoughness => "Sheen roughness",
             Knob::Transmission => "Transmission",
@@ -128,6 +130,7 @@ impl Knob {
             Knob::Ior => "Light bending: 1.5 glass and plastic, 1.33 water.",
             Knob::Coat => "Clear layer on top: lacquer, glaze, clear coat.",
             Knob::CoatRoughness => "0 = mirror-like coat, higher = satin coat.",
+            Knob::CoatTexture => "Thick: a smooth layer over the texture. Thin: the coat follows the texture, so the material itself looks glossy.",
             Knob::Sheen => "Soft rim of light from fibers (fabric, velvet).",
             Knob::SheenRoughness => "Lower = tighter, brighter rim.",
             Knob::Transmission => "See-through: glass, clear plastic. The base color tints it.",
@@ -139,7 +142,7 @@ impl Knob {
     /// The control only does something once this other property is on.
     pub fn parent(self) -> Option<Knob> {
         match self {
-            Knob::CoatRoughness => Some(Knob::Coat),
+            Knob::CoatRoughness | Knob::CoatTexture => Some(Knob::Coat),
             Knob::SheenRoughness => Some(Knob::Sheen),
             Knob::Scatter => Some(Knob::Subsurface),
             Knob::Ior => Some(Knob::Transmission),
@@ -153,6 +156,7 @@ impl Knob {
             Knob::Ior => m.ior,
             Knob::Coat => m.coat_weight,
             Knob::CoatRoughness => m.coat_roughness,
+            Knob::CoatTexture => m.coat_texture,
             Knob::Sheen => m.sheen_weight,
             Knob::SheenRoughness => m.sheen_roughness,
             Knob::Transmission => m.transmission_weight,
@@ -168,6 +172,7 @@ impl Knob {
             Knob::Ior => &mut m.ior,
             Knob::Coat => &mut m.coat_weight,
             Knob::CoatRoughness => &mut m.coat_roughness,
+            Knob::CoatTexture => &mut m.coat_texture,
             Knob::Sheen => &mut m.sheen_weight,
             Knob::SheenRoughness => &mut m.sheen_roughness,
             Knob::Transmission => &mut m.transmission_weight,
@@ -189,11 +194,14 @@ impl Kind {
         match self {
             Kind::Leather => &[(Knob::Sheen, "Sheen")],
             Kind::Fabric => &[(Knob::Sheen, "Sheen"), (Knob::Metalness, "Metallic yarn")],
-            Kind::Stone => &[(Knob::Coat, "Polish"), (Knob::CoatRoughness, "Polish roughness")],
+            Kind::Stone => &[(Knob::Coat, "Polish"), (Knob::CoatRoughness, "Polish roughness"),
+                (Knob::CoatTexture, "Polish thickness")],
             Kind::Velvet => &[(Knob::Sheen, "Sheen"), (Knob::SheenRoughness, "Sheen roughness")],
-            Kind::Wood => &[(Knob::Coat, "Lacquer"), (Knob::CoatRoughness, "Lacquer roughness")],
-            Kind::Ceramic => &[(Knob::CoatRoughness, "Glaze roughness")],
-            Kind::CarPaint => &[(Knob::Metalness, "Metallic flake"), (Knob::CoatRoughness, "Clear coat roughness")],
+            Kind::Wood => &[(Knob::Coat, "Lacquer"), (Knob::CoatRoughness, "Lacquer roughness"),
+                (Knob::CoatTexture, "Lacquer thickness")],
+            Kind::Ceramic => &[(Knob::CoatRoughness, "Glaze roughness"), (Knob::CoatTexture, "Glaze thickness")],
+            Kind::CarPaint => &[(Knob::Metalness, "Metallic flake"), (Knob::CoatRoughness, "Clear coat roughness"),
+                (Knob::CoatTexture, "Clear coat thickness")],
             Kind::Clear => &[(Knob::Ior, "IOR")],
             Kind::Translucent => &[(Knob::Subsurface, "Subsurface"), (Knob::Scatter, "Scatter distance (mm)")],
             Kind::Emissive => &[(Knob::Emission, "Glow strength")],
@@ -210,6 +218,7 @@ pub struct Props {
     pub ior: f32,
     pub coat_weight: f32,
     pub coat_roughness: f32,
+    pub coat_texture: f32, // 0 = a smooth coat over the relief, 1 = the coat follows the relief (its normal)
     pub transmission_weight: f32,
     pub subsurface_weight: f32,
     pub subsurface_radius_mm: f32,
@@ -224,7 +233,7 @@ pub struct Props {
 impl Default for Props {
     fn default() -> Self {
         Props {
-            metalness: 0.0, specular_weight: 1.0, ior: 1.5, coat_weight: 0.0, coat_roughness: 0.05,
+            metalness: 0.0, specular_weight: 1.0, ior: 1.5, coat_weight: 0.0, coat_roughness: 0.05, coat_texture: 0.0,
             transmission_weight: 0.0, subsurface_weight: 0.0, subsurface_radius_mm: 2.0, sheen_weight: 0.0,
             sheen_roughness: 0.4, emission_strength: 0.0, emission_color: [255, 255, 255], emission_textured: true,
             depth_mm: 0.3,
@@ -283,8 +292,9 @@ pub fn apply_kind(kind: Kind, p: &mut Params, m: &mut Props) {
         Kind::Leather => m.sheen_weight = 0.15,
         Kind::Fabric => { m.sheen_weight = 0.5; m.sheen_roughness = 0.5; }
         Kind::Velvet => { m.sheen_weight = 1.0; m.sheen_roughness = 0.3; m.specular_weight = 0.4; }
-        Kind::Wood => { m.coat_weight = 0.0; m.coat_roughness = 0.15; }
-        Kind::Ceramic => { m.coat_weight = 1.0; m.coat_roughness = 0.03; }
+        // a thin lacquer follows the grain; a glaze partly fills the body's texture
+        Kind::Wood => { m.coat_weight = 0.0; m.coat_roughness = 0.15; m.coat_texture = 0.6; }
+        Kind::Ceramic => { m.coat_weight = 1.0; m.coat_roughness = 0.03; m.coat_texture = 0.3; }
         Kind::PlasticGloss => m.ior = 1.49,
         Kind::Rubber => { m.specular_weight = 0.6; m.sheen_weight = 0.1; m.ior = 1.52; }
         Kind::Paint => m.ior = 1.5,

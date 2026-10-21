@@ -86,6 +86,24 @@ struct Encoded {
     ao: Vec<u8>,
     height: Vec<u8>,
     orm: Vec<u8>,
+    coat_normal: Option<Vec<u8>>, // U3M only, while the coat follows the relief
+}
+
+/// The coat follows the relief by this much (0 = a smooth coat, or no coat at all).
+fn coat_follow(props: &Props) -> f32 {
+    if props.coat_weight > 0.0 { props.coat_texture } else { 0.0 }
+}
+
+/// Normal map for a coat that follows the relief by `s`: the base normal's tilt scaled by `s` and
+/// renormalized, the way glTF's normal scale works (U3M has no strength for its normal maps).
+fn coat_normal_gl(m: &Maps, s: f32) -> RgbImage {
+    let n = m.n as u32;
+    let buf: Vec<u8> = m.normal.par_iter().flat_map_iter(|v| {
+        let (x, y, z) = (v[0] * s, v[1] * s, v[2]);
+        let l = (x * x + y * y + z * z).sqrt().max(1e-6);
+        [x, y, z].map(|c| u8c(c / l * 0.5 + 0.5))
+    }).collect();
+    RgbImage::from_raw(n, n, buf).unwrap()
 }
 
 pub fn export_all(
@@ -109,6 +127,7 @@ pub fn export_all(
         basecolor: it.next().unwrap(), normal_gl: it.next().unwrap(), normal_dx: it.next().unwrap(),
         roughness: it.next().unwrap(), metallic: it.next().unwrap(), ao: it.next().unwrap(),
         height: it.next().unwrap(), orm: it.next().unwrap(),
+        coat_normal: (opt.u3m && coat_follow(props) > 0.0).then(|| encode_rgb(&coat_normal_gl(maps, coat_follow(props)))),
     };
     let name = &opt.name;
     let mut written = vec![];
@@ -219,8 +238,14 @@ fn write_u3m(
         "created": stamp, "modified": stamp,
         "back": null,
     });
+    // a coat that follows the relief gets its own normal map, baked at its strength
+    let coat_n = e.coat_normal.is_some();
     if v11 {
-        front["clearcoat_normal"] = json!({"constant": {"x": 0, "y": 0, "z": 1}, "texture": null});
+        front["clearcoat_normal"] = if coat_n {
+            json!({"constant": {"x": 0, "y": 0, "z": 1}, "texture": {"scale": 1.0, "image": image("coat_normal")}})
+        } else {
+            json!({"constant": {"x": 0, "y": 0, "z": 1}, "texture": null})
+        };
         front["normal"] = json!({"constant": {"x": 0, "y": 0, "z": 1}, "texture": {"scale": 1.0, "image": image("normal")}});
         let pdpi = preview.width() as f64 / (tile / 25.4);
         front["preview"] = json!({"path": "preview.png", "width": tile, "height": tile, "dpi": {"x": pdpi, "y": pdpi}});
@@ -228,7 +253,11 @@ fn write_u3m(
         mat["physics"] = Value::Null;
         mat["metadata"] = Value::Null;
     } else {
-        front["clearcoat_normal"] = num(0.0);
+        front["clearcoat_normal"] = if coat_n {
+            json!({"constant": 0, "texture": {"factor": 1, "offset": 0, "image": image("coat_normal")}})
+        } else {
+            num(0.0)
+        };
         front["normal"] = json!({"constant": 0, "texture": {"factor": 1, "offset": 0, "image": image("normal")}});
     }
     mat["front"] = front;
@@ -241,6 +270,9 @@ fn write_u3m(
         (tex("normal"), e.normal_gl.clone()), // U3M normals are OpenGL convention
         (tex("roughness"), e.roughness.clone()),
     ];
+    if let Some(c) = &e.coat_normal {
+        entries.push((tex("coat_normal"), c.clone()));
+    }
     if displacement {
         entries.push((tex("height"), e.height.clone()));
     }
@@ -405,7 +437,12 @@ fn write_glb(path: &Path, name: &str, e: &Encoded, maps: &Maps, props: &Props) -
     let mut used = vec!["KHR_materials_ior", "KHR_materials_specular"];
     let ext = mat["extensions"].as_object_mut().unwrap();
     if props.coat_weight > 0.0 {
-        ext.insert("KHR_materials_clearcoat".into(), json!({"clearcoatFactor": props.coat_weight, "clearcoatRoughnessFactor": props.coat_roughness}));
+        let mut coat = json!({"clearcoatFactor": props.coat_weight, "clearcoatRoughnessFactor": props.coat_roughness});
+        if props.coat_texture > 0.0 {
+            // the coat follows the relief: the base's normal map, its tilt scaled down
+            coat["clearcoatNormalTexture"] = json!({"index": 2, "scale": props.coat_texture});
+        }
+        ext.insert("KHR_materials_clearcoat".into(), coat);
         used.push("KHR_materials_clearcoat");
     }
     if props.transmission_weight > 0.0 {
@@ -489,6 +526,21 @@ fn mtlx(name: &str, maps: &Maps, p: &Props) -> String {
     } else {
         String::new()
     };
+    // a coat that follows the relief: the same normal texture through its own, weaker normal map
+    let ct = coat_follow(p);
+    let (coat_node, coat_out, coat_normal) = if ct > 0.0 {
+        (format!(r#"    <normalmap name="coat_normal_map" type="vector3">
+      <input name="in" type="vector3" nodename="normal_tex" />
+      <input name="scale" type="float" value="{ct}" />
+    </normalmap>
+"#),
+         r#"    <output name="coat_normal_out" type="vector3" nodename="coat_normal_map" />
+"#.to_string(),
+         r#"    <input name="geometry_coat_normal" type="vector3" nodegraph="NG" output="coat_normal_out" />
+"#.to_string())
+    } else {
+        (String::new(), String::new(), String::new())
+    };
     format!(r#"<?xml version="1.0"?>
 <!-- Flextex: one texture tile = {tile:.1} mm. Scale UVs so 1 unit = {tile:.1} mm. -->
 <materialx version="1.39" colorspace="lin_rec709">
@@ -508,10 +560,10 @@ fn mtlx(name: &str, maps: &Maps, p: &Props) -> String {
     <normalmap name="normal_map" type="vector3">
       <input name="in" type="vector3" nodename="normal_tex" />
     </normalmap>
-    <output name="base_color_out" type="color3" nodename="base_color_tex" />
+{coat_node}    <output name="base_color_out" type="color3" nodename="base_color_tex" />
     <output name="roughness_out" type="float" nodename="roughness_tex" />
     <output name="normal_out" type="vector3" nodename="normal_map" />
-  </nodegraph>
+{coat_out}  </nodegraph>
   <open_pbr_surface name="SR_{name}" type="surfaceshader">
     <input name="base_weight" type="float" value="1.0" />
     <input name="base_color" type="color3" nodegraph="NG" output="base_color_out" />
@@ -529,7 +581,7 @@ fn mtlx(name: &str, maps: &Maps, p: &Props) -> String {
     <input name="fuzz_weight" type="float" value="{fuzz}" />
     <input name="fuzz_roughness" type="float" value="{fuzzr}" />
 {emission}    <input name="geometry_normal" type="vector3" nodegraph="NG" output="normal_out" />
-  </open_pbr_surface>
+{coat_normal}  </open_pbr_surface>
   <surfacematerial name="{name}" type="material">
     <input name="surfaceshader" type="surfaceshader" nodename="SR_{name}" />
   </surfacematerial>
