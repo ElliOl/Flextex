@@ -130,7 +130,7 @@ pub fn island_frame(ui: &egui::Ui, margin: egui::Margin) -> egui::Frame {
 
 /// A tool island: a floating, rounded row of controls.
 pub fn island<R>(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    island_frame(ui, egui::Margin::symmetric(8, 5)).show(ui, |ui| ui.horizontal(add).inner).inner
+    island_frame(ui, egui::Margin { left: 8, right: 12, top: 5, bottom: 5 }).show(ui, |ui| ui.horizontal(add).inner).inner
 }
 
 /// A panel section: header (title, change dot, summary, chevron) that opens and closes the body,

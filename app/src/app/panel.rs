@@ -66,6 +66,48 @@ struct Dirty {
 }
 
 impl App {
+    /// Settings that only mean something while another one is on (lacquer roughness, sheen
+    /// roughness, scatter distance, IOR, glow color, recolor hue and saturation) go back to their
+    /// defaults when that one is switched off, so they come back fresh. Returns (reprocess, re-render).
+    pub(super) fn revert_orphans(&mut self) -> (bool, bool) {
+        let (_, dm) = self.defaults_for(self.kind_applied);
+        let mut rr = false;
+        for k in Knob::ALL {
+            if !k.active(&self.m) {
+                let d = k.get(&dm);
+                let v = k.get_mut(&mut self.m);
+                if *v != d {
+                    *v = d;
+                    rr = true;
+                }
+            }
+        }
+        if self.m.emission_strength <= 0.0 && (self.m.emission_color != dm.emission_color || self.m.emission_textured != dm.emission_textured) {
+            (self.m.emission_color, self.m.emission_textured) = (dm.emission_color, dm.emission_textured);
+            rr = true;
+        }
+        let (g, gd) = (&mut self.p.grade, crate::grade::Grade::default());
+        let mut pr = false;
+        if g.colorize <= 0.0 && (g.colorize_hue != gd.colorize_hue || g.colorize_sat != gd.colorize_sat) {
+            (g.colorize_hue, g.colorize_sat) = (gd.colorize_hue, gd.colorize_sat);
+            pr = true;
+        }
+        (pr, rr)
+    }
+
+    /// Defaults of the two ways to give the size: the scale the photo opened with (mm per photo
+    /// px), as a width for the crop as it is now and as the grain size it implies. None until
+    /// that scale is known.
+    pub(super) fn scale_defaults(&self) -> (Option<f32>, Option<f32>) {
+        let s = self.scale_seed_mm;
+        if s <= 0.0 {
+            return (None, None);
+        }
+        let crop = (self.scale_full > 0).then(|| s * self.scale_full as f32);
+        let grain = (self.info.period_px > 0.0).then(|| s * self.info.period_px);
+        (crop, grain)
+    }
+
     fn dirty(&self) -> Dirty {
         let (dp, dm) = self.defaults_for(self.kind_applied);
         let fresh = Params::new();
@@ -84,9 +126,11 @@ impl App {
         let lights = p.shot_lights.iter().any(|l| l.is_some()) || differs(p.ps_elev, fresh.ps_elev);
         let formats = !(self.opt_png && self.opt_u3m && self.opt_glb && self.opt_mtlx) || self.opt_disp;
         // the scale's own default follows the crop (resizing the crop keeps the scale)
+        let (crop_d, grain_d) = self.scale_defaults();
+        let off = |v: f32, d: Option<f32>| d.is_some_and(|d| (v - d).abs() > 1e-3 * v.max(1.0));
         let size = match p.scale_mode {
-            ScaleMode::CropWidth => self.scale_seed_mm > 0.0 && (p.crop_mm - self.scale_seed_mm * self.scale_full as f32).abs() > 1e-3 * p.crop_mm.max(1.0),
-            ScaleMode::GrainSize => (p.grain_mm - dp.grain_mm).abs() > 1e-3 * p.grain_mm.max(1.0),
+            ScaleMode::CropWidth => off(p.crop_mm, crop_d),
+            ScaleMode::GrainSize => off(p.grain_mm, grain_d),
         };
         Dirty { colour, size, look, tiling, lights, formats }
     }
@@ -104,6 +148,9 @@ impl App {
             self.rot_active = false; // set again below while the Rotation slider is in use
         }
         let photo_force = if entered_photo || self.focus_repeat { Some(true) } else if left_photo { Some(false) } else { None };
+        let (p0, r0) = self.revert_orphans();
+        pr |= p0;
+        rr |= r0;
         let dirty = self.dirty();
 
         ui.add_space(4.0);
@@ -276,15 +323,13 @@ impl App {
             }
             changed = true;
         }
-        // the start scale as a width for the crop as it is now (resizing the crop keeps the scale)
-        let seed = self.scale_seed_mm * self.scale_full as f32;
-        let grain_default = self.defaults_for(self.kind_applied).0.grain_mm;
+        let (crop_default, grain_default) = self.scale_defaults();
         changed |= match self.p.scale_mode {
             ScaleMode::CropWidth => widgets::slider(ui, &mut self.p.crop_mm, 2.0..=2000.0, "mm",
                 "Real width of the square on the Photo & crop tab. Easiest with a ruler in the photo. Resizing the square keeps the scale.",
-                (seed > 0.0).then_some(seed), true, Some(1)),
+                crop_default, true, Some(1)),
             ScaleMode::GrainSize => widgets::slider(ui, &mut self.p.grain_mm, 0.05..=50.0, "mm",
-                "Typical size of one bump, cell or thread in the texture", Some(grain_default), true, Some(2)),
+                "Typical size of one bump, cell or thread in the texture", grain_default, true, Some(2)),
         };
         changed
     }
@@ -339,9 +384,11 @@ impl App {
                 });
             }
             widgets::group(ui, "adv_props", "Material properties", n[2] > 0, false, force, |ui| {
+                // a property that depends on another one shows only while that one is on
                 for k in Knob::ALL {
-                    let on = k.active(&self.m);
-                    rr |= ui.add_enabled_ui(on, |ui| knob_ui(ui, &mut self.m, k, k.label(), k.get(&dm))).inner;
+                    if k.active(&self.m) {
+                        rr |= knob_ui(ui, &mut self.m, k, k.label(), k.get(&dm));
+                    }
                 }
             });
             widgets::group(ui, "adv_relief", "Relief in color", n[3] > 0, false, force, |ui| {
@@ -443,10 +490,10 @@ impl App {
         if from_photo {
             widgets::group(ui, "grade_recolor", "Recolor", recolor_edited(g), false, None, |ui| {
                 ch |= sl(ui, "Amount", &mut g.colorize, 0.0..=1.0, "Replace the color with one hue, keeping the light and dark detail", 0.0);
-                ui.add_enabled_ui(g.colorize > 0.0, |ui| {
+                if g.colorize > 0.0 {
                     ch |= hue_slider(ui, &mut g.colorize_hue, g.colorize_sat, "Hue", Grade::default().colorize_hue);
                     ch |= sl(ui, "Saturation", &mut g.colorize_sat, 0.0..=1.0, "", Grade::default().colorize_sat);
-                });
+                }
             });
         }
 

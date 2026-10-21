@@ -340,7 +340,15 @@ impl App {
                 self.p.repeat = RepeatMode::Tile;
                 self.request_process();
             }
-            s if s == 19 + 2 * AUTOTEST_SCENES.len() => shot("14_tile_300mm_ball.png"),
+            s if s == 19 + 2 * AUTOTEST_SCENES.len() => {
+                shot("14_tile_300mm_ball.png");
+                // the size's default is the scale the photo opened with, as a grain size here
+                let out = at.out.join("size_check.txt");
+                let (_, g) = self.scale_defaults();
+                let _ = std::fs::write(out, format!(
+                    "grain {:.3} mm, its default {:?}; 0.95 mm would show the reset: {}\n",
+                    self.p.grain_mm, g, g.is_some_and(|d| (0.95f32 - d).abs() > 1e-3)));
+            }
             s if s == 20 + 2 * AUTOTEST_SCENES.len() => {
                 self.p.repeat = RepeatMode::Patches;
                 self.p.coverage_mm = 300.0;
@@ -382,6 +390,14 @@ impl App {
             }
             s if s == 28 + 2 * AUTOTEST_SCENES.len() => shot("18_wood_photo_advanced.png"),
             s if s == 29 + 2 * AUTOTEST_SCENES.len() => {
+                // a dependent setting goes back with its parent; recovery settings have real defaults
+                let out = at.out.join("dependent_check.txt");
+                self.m.coat_roughness = 0.5;
+                self.m.coat_weight = 0.0;
+                self.revert_orphans();
+                let (dp, _) = self.defaults_for(self.kind_applied);
+                let _ = std::fs::write(out, format!("lacquer off -> lacquer roughness {:.2} (wood default 0.15); denoise default {:.2}, regularization default {:.2}\n",
+                    self.m.coat_roughness, dp.denoise, dp.sfs_reg));
                 self.focus_advanced = false;
                 self.kind = Kind::CarPaint;
                 self.reset_material();
@@ -1169,6 +1185,10 @@ impl App {
     fn defaults_for(&self, kind: Kind) -> (Params, Props) {
         let (mut p, mut m) = (self.p.clone(), self.m.clone());
         material::apply_kind(kind, &mut p, &mut m);
+        // recovery settings the type doesn't set have the app's defaults (not "whatever they are now",
+        // which would never show as changed)
+        let fresh = Params::new();
+        (p.denoise, p.sfs_reg, p.flip_height) = (fresh.denoise, fresh.sfs_reg, fresh.flip_height);
         p.color = self.p.color;
         m.emission_color = self.m.emission_color;
         (p.grain_mm, p.crop_mm) = (self.p.grain_mm, self.p.crop_mm);
