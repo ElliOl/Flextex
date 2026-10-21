@@ -197,20 +197,20 @@ impl Knob {
 
 impl Kind {
     /// The few material properties worth showing up front for this type, under the type's own
-    /// name for them. Everything else stays under Advanced.
+    /// name for them. Everything else stays under Advanced (the coat's Peaks / Crevices balance
+    /// too, like the base's own).
     pub fn knobs(self) -> &'static [(Knob, &'static str)] {
         match self {
             Kind::Leather => &[(Knob::Sheen, "Sheen")],
             Kind::Fabric => &[(Knob::Sheen, "Sheen"), (Knob::Metalness, "Metallic yarn")],
             Kind::Stone => &[(Knob::Coat, "Polish"), (Knob::CoatRoughness, "Polish roughness"),
-                (Knob::CoatTexture, "Polish thickness"), (Knob::CoatRoughSpread, "Polish rougher")],
+                (Knob::CoatTexture, "Polish thickness")],
             Kind::Velvet => &[(Knob::Sheen, "Sheen"), (Knob::SheenRoughness, "Sheen roughness")],
             Kind::Wood => &[(Knob::Coat, "Lacquer"), (Knob::CoatRoughness, "Lacquer roughness"),
-                (Knob::CoatTexture, "Lacquer thickness"), (Knob::CoatRoughSpread, "Lacquer rougher")],
-            Kind::Ceramic => &[(Knob::CoatRoughness, "Glaze roughness"), (Knob::CoatTexture, "Glaze thickness"),
-                (Knob::CoatRoughSpread, "Glaze rougher")],
+                (Knob::CoatTexture, "Lacquer thickness")],
+            Kind::Ceramic => &[(Knob::CoatRoughness, "Glaze roughness"), (Knob::CoatTexture, "Glaze thickness")],
             Kind::CarPaint => &[(Knob::Metalness, "Metallic flake"), (Knob::CoatRoughness, "Clear coat roughness"),
-                (Knob::CoatTexture, "Clear coat thickness"), (Knob::CoatRoughSpread, "Clear coat rougher")],
+                (Knob::CoatTexture, "Clear coat thickness")],
             Kind::Clear => &[(Knob::Ior, "IOR")],
             Kind::Translucent => &[(Knob::Subsurface, "Subsurface"), (Knob::Scatter, "Scatter distance (mm)")],
             Kind::Emissive => &[(Knob::Emission, "Glow strength")],

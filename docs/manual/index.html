@@ -296,10 +296,10 @@ kbd { font-family: var(--font-mono); font-size: 0.8125em; border: 1px solid var(
   <tr><td>Leather / leatherette</td><td>Sheen</td></tr>
   <tr><td>Fabric / woven textile</td><td>Sheen, Metallic yarn</td></tr>
   <tr><td>Velvet / suede / felt</td><td>Sheen, Sheen roughness</td></tr>
-  <tr><td>Wood</td><td>Lacquer, then Lacquer roughness and Lacquer thickness once lacquer is on, and Lacquer rougher once it's thin</td></tr>
-  <tr><td>Stone / terrazzo / concrete</td><td>Polish, then Polish roughness and Polish thickness, then Polish rougher</td></tr>
-  <tr><td>Glazed ceramic</td><td>Glaze roughness, Glaze thickness, Glaze rougher</td></tr>
-  <tr><td>Car paint (metallic + clear coat)</td><td>Metallic flake, Clear coat roughness, Clear coat thickness, Clear coat rougher</td></tr>
+  <tr><td>Wood</td><td>Lacquer, then Lacquer roughness and Lacquer thickness once lacquer is on</td></tr>
+  <tr><td>Stone / terrazzo / concrete</td><td>Polish, then Polish roughness and Polish thickness</td></tr>
+  <tr><td>Glazed ceramic</td><td>Glaze roughness, Glaze thickness</td></tr>
+  <tr><td>Car paint (metallic + clear coat)</td><td>Metallic flake, Clear coat roughness, Clear coat thickness</td></tr>
   <tr><td>Clear glass / clear plastic</td><td>IOR (1.5 for glass and plastic, 1.33 for water)</td></tr>
   <tr><td>Translucent / frosted plastic</td><td>Subsurface, Scatter distance (mm)</td></tr>
   <tr><td>Emissive (LED, backlit, screen)</td><td>Glow strength, glow color, <span class="ui">× texture</span> (the base color masks the glow)</td></tr>
@@ -314,7 +314,7 @@ kbd { font-family: var(--font-mono); font-size: 0.8125em; border: 1px solid var(
     <p>Once a coat is on, a <b>thickness</b> control appears beneath it, running from <span class="ui">Thick</span> to <span class="ui">Thin</span>.</p>
     <p><b>Thick</b> is a smooth layer that fills the texture, like resin poured over it: one clean highlight sits on top. <b>Thin</b> follows the texture, so the highlight breaks up along the grain or weave and the material itself looks glossy.</p>
     <p>Wood starts fairly thin (a thin lacquer shows the grain), glazed ceramic a little thin, and everything else thick.</p>
-    <p>Once the coat is even a little thin, a <b>rougher</b> balance appears under it, like the <span class="ui">Rougher</span> one under <a href="#advanced">Relief in color</a>. It sets which part of the coat is rougher: towards <span class="ui">Crevices</span> for a coat glossy on the tops and dull in the grooves, towards <span class="ui">Peaks</span> for one worn dull on the tops. The middle is even. A thick coat is a flat layer with no peaks or grooves of its own, so it doesn't show there.</p>
+    <p>Once the coat is even a little thin, a <span class="ui">Coat rougher</span> balance appears under <a href="#advanced">Advanced properties</a> → Material properties, like the <span class="ui">Rougher</span> one under Relief in color. It sets which part of the coat is rougher: towards <span class="ui">Crevices</span> for a coat glossy on the tops and dull in the grooves, towards <span class="ui">Peaks</span> for one worn dull on the tops. The middle is even. A thick coat is a flat layer with no peaks or grooves of its own, so it doesn't show there.</p>
   </div>
 </div>
 <div class="pair">
@@ -537,7 +537,7 @@ kbd { font-family: var(--font-mono); font-size: 0.8125em; border: 1px solid var(
   <tr><td>Relief too strong or too flat</td><td><span class="ui">Depth (mm)</span>. The tooltip shows the average slope.</td></tr>
   <tr><td>Streaky relief</td><td>Raise <span class="ui">Regularization</span> or <span class="ui">Denoise</span> under Advanced properties.</td></tr>
   <tr><td>Coat looks like a glass shell</td><td>Move its thickness towards <span class="ui">Thin</span> so the coat follows the texture.</td></tr>
-  <tr><td>Coat looks too even</td><td>With a thin coat, set its <span class="ui">rougher</span> balance: dull tops (Peaks) or dull grooves (Crevices).</td></tr>
+  <tr><td>Coat looks too even</td><td>With a thin coat, set <span class="ui">Coat rougher</span> under Advanced properties: dull tops (Peaks) or dull grooves (Crevices).</td></tr>
   <tr><td>Color cast</td><td><span class="ui">White point</span>, then click something neutral. Or use <span class="ui">Known color</span>.</td></tr>
   <tr><td>Weave runs at an angle</td><td><span class="ui">Straighten</span>, or drag <span class="ui">Rotation</span>.</td></tr>
   <tr><td>Wrong scale in KeyShot</td><td>Set <span class="ui">Size</span> from a ruler in the photo and export again.</td></tr>
