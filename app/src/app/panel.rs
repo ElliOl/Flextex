@@ -24,18 +24,25 @@ fn more_colour_edited(g: &crate::grade::Grade) -> bool {
     let mut d = g.clone();
     d.exposure = 0.0;
     d.saturation = 0.0;
-    !d.is_identity()
+    !d.is_identity() || recolor_edited(g)
+}
+
+/// Recolor's own settings differ from the defaults (its hue and saturation count even while the
+/// amount is 0: their sliders show a reset button then too).
+fn recolor_edited(g: &crate::grade::Grade) -> bool {
+    let d = crate::grade::Grade::default();
+    g.colorize > 0.0 || differs(g.colorize_hue, d.colorize_hue) || differs(g.colorize_sat, d.colorize_sat)
 }
 
 /// Settings under Advanced that differ from the type's defaults: (recovery, light, properties, relief).
-fn advanced_changes(p: &Params, m: &Props, dp: &Params, dm: &Props, multi: bool, kind: crate::material::Kind) -> [usize; 4] {
+fn advanced_changes(p: &Params, m: &Props, dp: &Params, dm: &Props, multi: bool) -> [usize; 4] {
     let mut rec = differs(p.denoise, dp.denoise) as usize;
     if !multi {
         rec += [(p.sfs_mix, dp.sfs_mix), (p.sfs_reg, dp.sfs_reg), (p.iso, dp.iso)].iter().filter(|(a, b)| differs(*a, *b)).count();
     }
     let light = (!multi && p.light_override.is_some()) as usize;
+    // every property listed there, the type's up-front ones included (they're listed there too)
     let props = Knob::ALL.iter()
-        .filter(|k| !kind.knobs().iter().any(|(q, _)| q == *k))
         .filter(|k| differs(k.get(m), k.get(dm)))
         .count() + (m.emission_color != dm.emission_color || m.emission_textured != dm.emission_textured) as usize;
     let relief = [
@@ -51,6 +58,7 @@ fn advanced_changes(p: &Params, m: &Props, dp: &Params, dm: &Props, multi: bool,
 /// does.
 struct Dirty {
     colour: bool,
+    size: bool,
     look: bool,
     tiling: bool,
     lights: bool,
@@ -75,7 +83,12 @@ impl App {
             || p.synth_rotate != dp.synth_rotate || p.proc_structure != dp.proc_structure || p.proc_tune != dp.proc_tune;
         let lights = p.shot_lights.iter().any(|l| l.is_some()) || differs(p.ps_elev, fresh.ps_elev);
         let formats = !(self.opt_png && self.opt_u3m && self.opt_glb && self.opt_mtlx) || self.opt_disp;
-        Dirty { colour, look, tiling, lights, formats }
+        // the scale's own default follows the crop (resizing the crop keeps the scale)
+        let size = match p.scale_mode {
+            ScaleMode::CropWidth => self.scale_seed_mm > 0.0 && (p.crop_mm - self.scale_seed_mm * self.scale_full as f32).abs() > 1e-3 * p.crop_mm.max(1.0),
+            ScaleMode::GrainSize => (p.grain_mm - dp.grain_mm).abs() > 1e-3 * p.grain_mm.max(1.0),
+        };
+        Dirty { colour, size, look, tiling, lights, formats }
     }
 
     /// Side panel. Returns (needs reprocess, needs re-render).
@@ -97,22 +110,12 @@ impl App {
         pr |= self.material_row(ui);
         ui.add_space(6.0);
 
-        // colour
-        let summary = match self.p.color {
-            Some(c) => format!("match #{:02X}{:02X}{:02X}", c[0], c[1], c[2]),
-            None if self.p.wb != [1.0; 3] => "from photo, white balanced".into(),
-            None => "from photo".into(),
-        };
-        widgets::card(ui, "sec_color", "Color", &summary, dirty.colour, true, None, |ui| {
+        widgets::card(ui, "sec_color", "Color", "", dirty.colour, true, None, |ui| {
             pr |= self.colour_ui(ui);
         });
-
-        // size
-        let summary = if !self.p.synthesized() && self.info.tile_mm > 0.0 { format!("tile {:.1} mm", self.info.tile_mm) } else { String::new() };
-        widgets::card(ui, "sec_size", "Size", &summary, false, true, None, |ui| {
+        widgets::card(ui, "sec_size", "Size", "", dirty.size, true, None, |ui| {
             pr |= self.scale_ui(ui);
         });
-
         widgets::card(ui, "sec_look", "Texture", "", dirty.look, true, None, |ui| {
             let (p, r) = self.look_ui(ui);
             pr |= p;
@@ -123,31 +126,11 @@ impl App {
         if entered_photo || self.focus_repeat {
             ui.scroll_to_cursor(Some(egui::Align::Min));
         }
-        let summary = match self.p.repeat {
-            RepeatMode::Tile if self.info.tile_mm > 0.0 => format!("seamless tile, {:.1} mm", self.info.tile_mm),
-            RepeatMode::Tile => "seamless tile".into(),
-            RepeatMode::Patches => format!("large from patches, {:.0} mm", self.p.coverage_mm),
-            RepeatMode::Procedural if self.p.proc_structure != Structure::Plain => {
-                let st = match self.p.proc_structure {
-                    Structure::Grain => "wood grain",
-                    Structure::Weave => "weave",
-                    Structure::Cells => "cells",
-                    _ => "flecks",
-                };
-                format!("procedural {st}, {:.0} mm", self.p.coverage_mm)
-            }
-            RepeatMode::Procedural => format!("procedural, {:.0} mm", self.p.coverage_mm),
-        };
-        let summary = if self.p.crop_angle != 0.0 { format!("{summary}, turned {:+.1}°", self.p.crop_angle) } else { summary };
-        widgets::card(ui, "sec_tiling", "Tiling & crop", &summary, dirty.tiling, false, photo_force, |ui| {
+        widgets::card(ui, "sec_tiling", "Tiling & crop", "", dirty.tiling, false, photo_force, |ui| {
             pr |= self.repeat_ui(ui);
         });
         if !self.shots.is_empty() {
-            let summary = match self.info.ps.as_ref().and_then(|ps| ps.residual) {
-                Some(r) => format!("{} photos, fit {:.1}%", self.shots.len(), r * 100.0),
-                None => format!("{} photos", self.shots.len()),
-            };
-            widgets::card(ui, "sec_lights", "Lights", &summary, dirty.lights, false, photo_force, |ui| {
+            widgets::card(ui, "sec_lights", "Lights", "", dirty.lights, false, photo_force, |ui| {
                 pr |= self.lights_ui(ui);
             });
         }
@@ -269,7 +252,7 @@ impl App {
         }
         pr |= sl(ui, "Saturation", &mut self.p.grade.saturation, -1.0..=1.0, "", 0.0);
         let edited = more_colour_edited(&self.p.grade);
-        widgets::group(ui, "sec_more_color", "More color", edited, false, if self.focus_grade { Some(true) } else { None }, |ui| {
+        widgets::group(ui, "sec_more_color", "Advanced", edited, false, if self.focus_grade { Some(true) } else { None }, |ui| {
             pr |= self.grade_ui(ui);
         });
         pr
@@ -335,10 +318,10 @@ impl App {
         let mut rr = false;
         let multi = !self.shots.is_empty();
         let (dp, dm) = self.defaults_for(self.kind_applied);
-        let n = advanced_changes(&self.p, &self.m, &dp, &dm, multi, self.kind);
+        let n = advanced_changes(&self.p, &self.m, &dp, &dm, multi);
         let total: usize = n.iter().sum();
         let force = if self.focus_advanced { Some(true) } else { None };
-        let resp = widgets::card(ui, "sec_advanced", "Advanced", "", total > 0, false, force, |ui| {
+        let resp = widgets::card(ui, "sec_advanced", "Advanced properties", "", total > 0, false, force, |ui| {
             widgets::group(ui, "adv_recovery", "Shape recovery", n[0] > 0, false, force, |ui| {
                 pr |= sl(ui, "Denoise (px)", &mut self.p.denoise, 0.0..=4.0, "Blur before recovering height. Raise for noisy photos.", dp.denoise);
                 if !multi {
@@ -458,7 +441,7 @@ impl App {
         });
 
         if from_photo {
-            widgets::group(ui, "grade_recolor", "Recolor", g.colorize > 0.0, false, None, |ui| {
+            widgets::group(ui, "grade_recolor", "Recolor", recolor_edited(g), false, None, |ui| {
                 ch |= sl(ui, "Amount", &mut g.colorize, 0.0..=1.0, "Replace the color with one hue, keeping the light and dark detail", 0.0);
                 ui.add_enabled_ui(g.colorize > 0.0, |ui| {
                     ch |= hue_slider(ui, &mut g.colorize_hue, g.colorize_sat, "Hue", Grade::default().colorize_hue);
@@ -626,13 +609,7 @@ impl App {
                 }
             }
         });
-        let mut formats = vec![];
-        for (on, name) in [(self.opt_u3m, "U3M"), (self.opt_png, "PNG"), (self.opt_glb, "glb"), (self.opt_mtlx, "mtlx")] {
-            if on {
-                formats.push(name);
-            }
-        }
-        widgets::group(ui, "sec_formats", &format!("Formats · {}", formats.join(", ")), formats_dirty, false, None, |ui| {
+        widgets::group(ui, "sec_formats", "Formats", formats_dirty, false, None, |ui| {
             let u3m_tip = if self.m.emission_strength > 0.0 {
                 "KeyShot: Library › Materials › Import. U3M has no emission: use the .glb or .mtlx for glow."
             } else {

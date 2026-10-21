@@ -136,10 +136,10 @@ pub fn install(ctx: &egui::Context) {
         *sc = egui::style::ScrollStyle::floating();
         sc.bar_width = 6.0;
         sc.floating_width = 3.0;
-        sc.floating_allocated_width = 0.0;
+        sc.floating_allocated_width = 12.0; // a lane of its own: never over the content
         sc.foreground_color = false;
         sc.bar_inner_margin = 2.0;
-        sc.bar_outer_margin = 2.0;
+        sc.bar_outer_margin = 0.0;
     });
     match std::env::var("FLEXTEX_THEME").as_deref() {
         Ok("light") => ctx.set_theme(egui::ThemePreference::Light),

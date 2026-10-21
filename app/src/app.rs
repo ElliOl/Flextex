@@ -861,8 +861,10 @@ impl eframe::App for App {
             .show(ui, |_| {});
         self.info_islands(&ctx);
 
-        egui::Panel::left("controls").resizable(true).default_size(360.0)
-            .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin { left: 12, right: 10, top: 4, bottom: 12 }))
+        // never narrower than its rows (a narrower drag left a black box over the panel); the
+        // scrollbar gets its own lane at the right edge, clear of the section chevrons
+        egui::Panel::left("controls").resizable(true).default_size(380.0).size_range(340.0..=620.0)
+            .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin { left: 12, right: 2, top: 4, bottom: 12 }))
             .show(ui, |ui| {
                 self.open_buttons(ui);
                 ui.add_space(4.0);

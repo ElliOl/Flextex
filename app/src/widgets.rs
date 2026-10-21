@@ -272,26 +272,22 @@ pub fn menu_item(ui: &mut egui::Ui, icon: &str, label: &str, on: bool) -> bool {
 
 // ------------------------------------------------------------------ changed dots
 
-/// Slot for a "changed" dot and a small ghost reset button after a control's label. Always takes
-/// the same room, so they appearing never moves the row; both sit on the text line. Returns true
-/// when either is clicked (reset that value).
+/// Slot for a small ghost reset button after a changed control's label (the changed dot sits on
+/// the section title). Always takes the same room, so it appearing never moves the row. Returns
+/// true when clicked (reset that value).
 pub fn pip(ui: &mut egui::Ui, changed: bool) -> bool {
     let pal = theme::of(ui);
     let h = ui.spacing().interact_size.y;
-    let (dot, dresp) = ui.allocate_exact_size(Vec2::new(10.0, h), if changed { Sense::click() } else { Sense::hover() });
     let (btn, bresp) = ui.allocate_exact_size(Vec2::new(20.0, h), if changed { Sense::click() } else { Sense::hover() });
     if !changed {
         return false;
     }
-    ui.painter().circle_filled(dot.center(), 3.0, pal.changed);
     if bresp.hovered() {
         ui.painter().rect_filled(btn.shrink2(Vec2::new(0.0, 2.0)), 5.0, pal.gray(4));
     }
     ui.painter().text(btn.center(), Align2::CENTER_CENTER, crate::icons::ROTATE_CCW, FontId::proportional(12.0),
         if bresp.hovered() { pal.gray(12) } else { pal.gray(10) });
-    let d = dresp.on_hover_text("Changed from the default. Click to reset.").clicked();
-    let b = bresp.on_hover_text("Reset to the default").clicked();
-    d || b
+    bresp.on_hover_text("Changed from the default. Click to reset.").clicked()
 }
 
 /// A two-way slider from the middle: `-max..max`, a tick at 0, the fill running from the middle
