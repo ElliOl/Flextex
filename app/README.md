@@ -31,30 +31,38 @@ rubber, paint, powdercoat, carpaint, anodized, metal, chrome, clear, translucent
 
 ## Workflow
 
-1. **Open or drop a photo.** A short setup asks what the material is (pre-selected when the photo makes it clear),
-   where its color comes from, and how big it is. The size is given as the real width of the crop square (start
-   value from the type's typical grain); a ruler in the photo makes it exact. Resizing or turning the square keeps
+A step-by-step manual with screenshots for coworkers is in [`../docs/manual/`](../docs/manual/index.html).
+
+1. **Open or drop a photo.** A short setup asks what the material is (pre-selected when the photo makes it clear,
+   shown as *Looks like: …*), where its color comes from, and how big it is. The size is given either as the real
+   width of the crop square (*Crop width*) or as the size of one bump, cell or thread (*Grain size*); the start value
+   comes from the type's typical grain, and a ruler in the photo makes it exact. Resizing or turning the square keeps
    the scale.
 2. **The material type sets every default.** That covers roughness range, relief depth, metalness, coat, transmission
    (clear), subsurface (translucent), sheen (fabric) and emission. The side panel shows only the few settings that
    matter for that type (e.g. *Lacquer* for wood, *Polish* for stone and terrazzo, *Metallic yarn* for fabric,
-   *Subsurface* for translucent); everything else is under *Advanced*. A muted red dot marks every setting that
-   differs from its default, and every section containing one; click a setting's dot to reset it. Changing the type
-   takes its defaults right away until you've tuned something; after that *Reset* loads them.
+   *Subsurface* for translucent); everything else is under *Advanced properties*. *Lacquer*, *Polish* and *Glaze* are
+   the clear coat under each trade's name; once it's on, its thickness runs from *Thick* (a smooth layer over the
+   texture) to *Thin* (the coat follows the texture, so the material itself looks glossy). A muted red dot on a section title
+   marks a section holding a setting that differs from its default; a small reset arrow appears after that setting.
+   Changing the type takes its defaults right away until you've tuned something; after that *Reset* loads them.
 3. **Get the color right.** *From photo* keeps all of its colors (terrazzo, wood, prints): use *White point* and
    click something white or gray on the photo to remove a color cast, then *Color variation*, *Brightness* and
-   *Saturation*. *More color* has contrast, levels, per-hue ranges, recolor, blur and sharpen. *Known color*
-   instead locks the average to a hex value from a swatch or spec sheet, keeping the photo's variation around it.
-4. **Tweak and watch the preview.** The tool island along the top holds file, undo, the three views (Preview,
-   Photo & crop, Maps) and each view's own tools: ball / cube, object size, lighting and levels, floor and ruler on
-   the preview; auto crop, grid lines and the white point on the photo; plus the light / dark / system theme. Tools
-   with a corner mark open a menu. On *Photo & crop*, drag the square (or its corner handles) to choose the area;
-   the flat swatch beside it shows the result repeated. *Rotation* in *Tiling & crop* turns the square (guides show
-   while you adjust it) so a weave or grid runs straight; *Straighten* measures the angle, and a fabric that's clearly
-   off is straightened once automatically (undo turns it back). Drag on the preview to move the light; past the faint
-   ring puts it behind the object. *Tiling & crop* opens when you switch to *Photo & crop*. Explanations live in
-   tooltips: hover any control.
-5. **Export.** Everything in the UI goes into the files.
+   *Saturation*. The *Advanced* group under *Color* has *Before* (bypass), contrast, hue, levels with a histogram,
+   per-hue *Color ranges*, *Recolor*, blur and sharpen. *Known color* instead locks the average to a hex value from a
+   swatch or spec sheet, keeping the photo's variation around it.
+4. **Tweak and watch the preview.** The tool island along the top holds undo / redo, the three views (Preview,
+   Photo & crop, Maps) and each view's own tools: ball / cube, object size, lighting, floor, levels (exposure, lights,
+   environment) and ruler on the preview; auto crop, grid lines and the white point on the photo; plus the light /
+   dark theme. Tools with a corner mark open a menu. On *Photo & crop*, drag the square (or its corner handles) to
+   choose the area; the flat swatch beside it shows the result repeated (scroll to zoom, *6 × 6* to spot repeats,
+   *Fit*, *1:1*). *Rotation* in *Tiling & crop* turns the square (guides show while you adjust it) so a weave or grid
+   runs straight; *Straighten* measures the angle, and a fabric that's clearly off is straightened once automatically
+   (undo turns it back). Drag on the preview to move the light; past the faint ring puts it behind the object.
+   *Tiling & crop* opens when you switch to *Photo & crop*. A wide window shows the preview and the photo side by
+   side; a narrow one folds the island's sliders into its menus. Explanations live in tooltips: hover any control.
+5. **Export.** Name, resolution (1K / 2K / 4K for a tile; 2K / 4K / 8K for a large texture, where the tooltip says
+   which one matches the photo's detail) and *Formats*. Everything in the UI goes into the files.
 
 | Export | Use in KeyShot |
 |---|---|
@@ -65,7 +73,10 @@ rubber, paint, powdercoat, carpaint, anodized, metal, chrome, clear, translucent
 | `<name>_settings.json` | The settings used, for reproducing the material. |
 
 U3M has no emission slot, so use the .glb or .mtlx for emissive materials. Displacement is left out of the U3M by
-default (tick *include displacement* to add it). *Depth (mm)* drives the normal strength and the height map's range.
+default (tick *with displacement* under *Formats* to add it). *Depth (mm)* drives the normal strength and the height map's range.
+A coat that isn't fully thick gets a coat normal: `textures/<name>_coat_normal.png` in the U3M (the normal's tilt
+baked at the coat's strength), `clearcoatNormalTexture` in the .glb and `geometry_coat_normal` in the .mtlx.
+CLI: `--coat-texture 0..1` (0 = thick, 1 = thin).
 
 ## Repeat modes
 
@@ -74,8 +85,8 @@ default (tick *include displacement* to add it). *Depth (mm)* drives the normal 
 | Mode | What it is | Best for |
 |---|---|---|
 | **Seamless tile** | The crop itself, edges blended (*Seam blend* 2–75 % of the crop) | Most faithful up close; small parts |
-| **Large, from photo patches** | One big texture quilted from the photo along hidden seams | Big surfaces where real detail matters |
-| **Procedural, from photo statistics** | Generated to match the photo's spectrum, depth distribution and color; exactly periodic | No seams or patches at any size; very even surfaces |
+| **Large** (from photo patches) | One big texture quilted from the photo along hidden seams | Big surfaces where real detail matters |
+| **Procedural** (from photo statistics) | Generated to match the photo's spectrum, depth distribution and color; exactly periodic | No seams or patches at any size; very even surfaces |
 
 Procedural uses random-phase synthesis with one noise field shared by height, tone and color (so grooves stay as dark
 as in the photo), then matches the height histogram (*Groove sharpness*; *Grain* / *Fleck sharpness* for wood and
@@ -88,7 +99,7 @@ On top of the statistics it builds a **Structure**, picked by the material type 
 add *Cell strength*; a woven lattice adds *Weave regularity* and *Mottling* (heathered or slubbed yarn); flecks add
 *Fleck amount* (how many chips). The defaults are the tuned look, and *Reset* brings them back. CLI: `--structure grain`.
 
-### Large, from photo patches
+### Large (from photo patches)
 
 A small tile repeats every few centimeters, which shows on big surfaces. This mode grows one
 texture covering a real area (e.g. 300 mm for a seat panel) from patches of the photo, so nothing repeats inside it.
@@ -111,7 +122,7 @@ perforations) are better as tiles.
 
 A single photo only shows slopes along its light, so detail across the light has to be guessed. With 3–6 photos of the
 same spot, each lit from a different side, Flextex measures the surface instead: true normals, the color without
-shading, and the depth of the relief in millimeters. Use **Open multiple photos…** (or drop several files at once).
+shading, and the depth of the relief in millimeters. Use **Multi-light** (or drop several files at once).
 
 **How to shoot it**
 
@@ -120,7 +131,7 @@ shading, and the depth of the relief in millimeters. Use **Open multiple photos�
    Lock focus and exposure (long-press on the screen on iPhone / Android) so all shots match. Alignment absorbs a few
    pixels of jitter, but only with 4+ photos and only shifts, not rotation or zoom.
 2. **One light, in a dark room.** Switch off the room lights and close the blinds. Use one small lamp: a phone torch,
-   a desk lamp or an LED panel. Its color doesn't matter (Pick white point or a known color corrects it later), but it
+   a desk lamp or an LED panel. Its color doesn't matter (*White point* or a known color corrects it later), but it
    must be the same lamp for every shot.
 3. **Move only the light.** Put the lamp about 1 m from the sample, at roughly 45° height (as high as it is far
    away), and take one shot from each side: right, bottom, left, top. Four shots 90° apart is the standard set.

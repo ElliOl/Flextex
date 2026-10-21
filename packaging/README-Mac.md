@@ -25,22 +25,30 @@ From Terminal instead: `cd app && cargo run --release`
 
 ## Use it
 
-1. **Open or drop a photo** (HEIC, JPG, PNG or TIFF), and answer three questions: material type, real colour, grain size.
-2. **Tweak with the sliders and the preview.** Drag on the preview to move the light.
-   - **Photo & crop:** drag the square to move it, drag a corner to resize. Beside the photo, a flat swatch shows
-     the current result repeated (3 × 3 tiles, or 2 × 2 of a large texture) with optional **Grid lines**.
-   - **Ball / Cube** only sizes the preview object.
-   - **Texture tile (mm)** is exported.
-   - Try different light rigs and floors.
-   - Changing the type keeps your settings; **Reset** loads that type's defaults.
-   - **Colour adjust** edits the colour map like an image editor: exposure, contrast, hue, saturation,
-     vibrance, Levels (with a histogram), per-colour HSL, colorize, blur and sharpen. *Bypass* shows before/after.
-   - **Repeat & crop** (near the top): *Seamless tile*, *Large, from photo patches* (one big texture with no
-     repeats), or *Procedural* (generated from the photo's statistics: no seams or patches at any size).
-     **New variation** shuffles the large modes.
+The manual (`docs/manual/index.html`, with screenshots and a demo video) walks through every setting.
+
+1. **Open or drop a photo** (HEIC, JPG, PNG or TIFF), and answer three questions: what the material is, where its
+   color comes from (*From photo* or a *Known color* hex), and how big it is (crop width or grain size, in mm).
+2. **Tweak with the side panel and the preview.** Drag on the preview to move the light. Hover any control for a
+   short explanation.
+   - **Photo & crop:** drag the square to move it, drag a corner to resize. Keep it on clean material: edges,
+     seams and grooves inside it repeat as stripes. Beside the photo, a flat swatch shows the current result
+     repeated, with optional grid lines, *6 × 6*, *Fit* and *1:1* zoom.
+   - **Tiling & crop:** *Seamless tile*, *Large* (from photo patches: one big texture with no repeats), or
+     *Procedural* (generated from the photo's statistics: no seams or patches at any size). *Rotation* and
+     *Straighten* line a weave or grid up with the square. **New variation** shuffles the large modes.
+   - **Size** (crop width or grain size) is exported; the **Ball / Cube** size in the tool island only sizes the
+     preview object.
+   - Try different light rigs and floors in the tool island.
+   - Changing the type keeps your settings; **Reset** loads that type's defaults. A red dot on a section title
+     means something in it was changed; the arrow after a setting resets it.
+   - **Lacquer / Polish / Glaze** are the clear coat under each trade's name. Its thickness runs from *Thick* (a
+     smooth layer over the texture) to *Thin* (the coat follows the texture, so the material itself looks glossy).
+   - **Color › Advanced** edits the color map like an image editor: contrast, hue, levels (with a histogram),
+     color ranges, recolor, blur and sharpen. *Before* shows the unadjusted color.
    - Cmd+Z / Shift+Cmd+Z undo and redo.
 3. **More faithful:** shoot 4 photos of the same spot from a fixed phone, moving one lamp around it, and use
-   **Open multiple photos…**. See `app/README.md` for how to shoot them.
+   **Multi-light**. See `app/README.md` for how to shoot them.
 4. **Export…** Then in KeyShot: Library › Materials › Import › `<name>_u3m/<name>.u3m`, or File › Import the `.glb`.
 
 `app/README.md` has the details: every export format, the command-line mode, and a code map.

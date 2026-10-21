@@ -38,31 +38,41 @@ option. If so, ask IT to allow-list flextex.exe, or get a signed build
    or set the iPhone to Settings > Camera > Formats > "Most Compatible".
    Good photos: shot straight on, in focus, one light from the side, nothing
    else in frame.
-2. Answer the three questions: material type, real colour (type the hex if
-   you know it), and the size of the grain.
-3. Adjust with the sliders and watch the preview:
+2. Answer the three questions: what the material is, where its color comes
+   from ("From photo", or "Known color" and type the hex), and how big it is
+   (the real width of the crop square, or the size of one grain, in mm).
+3. Adjust with the side panel and watch the preview. Hover any control for a
+   short explanation.
    - Drag on the preview to move the light. Past the faint ring puts the
      light behind the object.
    - Photo & crop tab: drag the square to move it, drag a corner to
-     resize. The swatch beside the photo shows the result repeated, with
-     optional grid lines where it repeats.
-   - "Ball / Cube" sets the preview object's size only.
-   - "Texture tile (mm)" is the real-world size of the texture, and it IS
-     exported.
+     resize. Keep it on clean material: edges and grooves inside it repeat
+     as stripes. The swatch beside the photo shows the result repeated,
+     with optional grid lines and 6 x 6 / Fit / 1:1 zoom.
+   - "Tiling & crop": Seamless tile, Large (from photo patches: one big
+     texture, no repeats), or Procedural (generated from the photo's
+     statistics, no seams at any size). Rotation and Straighten line a
+     weave or grid up with the square. Export up to 8192 px.
+   - "Size" (crop width or grain size) is exported. The Ball / Cube size in
+     the tool island only sizes the preview object.
    - Pick a light rig and a floor to check the material in different setups.
-   - "Colour adjust" edits the colour map: exposure, contrast, hue,
-     saturation, vibrance, Levels, per-colour HSL, colorize, blur, sharpen.
-     "Bypass" shows before/after.
-   - "Repeat & crop" (near the top): Seamless tile, Large from photo
-     patches (one big texture, no repeats), or Procedural (generated from
-     the photo's statistics, no seams at any size). Export up to 8192 px.
+   - A red dot on a section title means something in it was changed; the
+     arrow after a setting resets it. "Reset" loads the type's defaults.
+   - Lacquer / Polish / Glaze are the clear coat under each trade's name.
+     Its thickness runs from Thick (a smooth layer over the texture) to
+     Thin (the coat follows the texture, so the material looks glossy).
+   - "Color > Advanced" edits the color map: contrast, hue, levels, color
+     ranges, recolor, blur, sharpen. "Before" shows the unadjusted color.
    - Ctrl+Z / Ctrl+Y to undo / redo.
 4. Click "Export..." and choose a folder.
+
+The full manual with screenshots and a demo video is in the docs\manual
+folder of the source, or ask whoever sent you this build.
 
 MORE FAITHFUL: MULTI-LIGHT CAPTURE
 Shoot 4 photos of the same spot with the phone fixed (tripod or a stack of
 books), in a dark room, moving ONE lamp around it: right, bottom, left, top,
-at about 45 degrees height. Then use "Open multiple photos..." (or drop all 4
+at about 45 degrees height. Then use "Multi-light" (or drop all 4
 at once). Flextex measures the surface and colour instead of guessing them.
 A green "PHOTOMETRIC fit" badge (under ~6%) means a good capture.
 

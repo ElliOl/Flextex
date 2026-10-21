@@ -1,7 +1,9 @@
 # Flextex
 
 > **The desktop app lives in [`app/`](app/README.md)** (Rust + egui, macOS and Windows): setup prompts, material types,
-> live sliders, ray-traced preview, and KeyShot-ready export. `flextex.py` below is the original prototype.
+> live sliders, ray-traced preview, and KeyShot-ready export. **New to it? Start with the
+> [manual](docs/manual/index.html)** (screenshots, every setting, a narrated demo video).
+> `flextex.py` below is the original prototype.
 
 Turns one close-up photo of a surface into a tileable PBR texture set for KeyShot (and any other PBR renderer).
 

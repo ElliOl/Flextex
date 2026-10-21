@@ -1,0 +1,539 @@
+<meta charset="utf-8">
+<title>Flextex Manual</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Archivo:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a sticky contents rail beside one reading column; screenshots break a little wider than the text.
+   Palette and title face follow the app itself (Radix gray, sage accent, Archivo Black). */
+:root {
+  --bg: #fcfcfc;
+  --surface: #f0f2f0;
+  --fg: #202020;
+  --muted: #646464;
+  --line: #e0e3e0;
+  --accent: #416744;
+  --accent-soft: #e1ebe0;
+  --changed: #a24e44;
+  --shot-edge: #d9dcd9;
+  --font-title: "Archivo Black", "Arial Black", system-ui, sans-serif;
+  --font-body: "Archivo", "Helvetica Neue", Arial, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --step--1: 0.8125rem;
+  --step-0: 1rem;
+  --step-1: 1.1875rem;
+  --step-2: 1.5rem;
+  --step-3: 2.25rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161816; --surface: #1f2620; --fg: #e8ebe8; --muted: #a3aaa3; --line: #2f3e30;
+    --accent: #8bb68e; --accent-soft: #253227; --changed: #c77b70; --shot-edge: #394b3a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161816; --surface: #1f2620; --fg: #e8ebe8; --muted: #a3aaa3; --line: #2f3e30;
+  --accent: #8bb68e; --accent-soft: #253227; --changed: #c77b70; --shot-edge: #394b3a;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg);
+  font: 400 var(--step-0)/1.6 var(--font-body);
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.page {
+  max-width: 1180px; margin: 0 auto; padding-block: 40px 96px;
+  display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 56px;
+}
+nav.toc { position: sticky; top: calc(24px + env(safe-area-inset-top, 0px)); align-self: start;
+  font-size: var(--step--1); display: grid; gap: 2px; }
+nav.toc .brand { font-family: var(--font-title); font-size: 1.375rem; letter-spacing: 0.01em; margin-bottom: 14px; color: var(--fg); text-decoration: none; }
+nav.toc a { color: var(--muted); text-decoration: none; padding: 3px 0; }
+nav.toc a:hover, nav.toc a:focus-visible { color: var(--accent); }
+nav.toc .grp { margin-top: 12px; font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); opacity: .75; }
+main { min-width: 0; }
+.col { max-width: 720px; }
+
+h1 { font-family: var(--font-title); font-weight: 400; font-size: var(--step-3); line-height: 1.1; margin: 0 0 12px; text-wrap: balance; }
+h2 { font-family: var(--font-title); font-weight: 400; font-size: var(--step-2); line-height: 1.2; margin: 72px 0 12px; text-wrap: balance; scroll-margin-top: 24px; }
+h3 { font-weight: 600; font-size: var(--step-1); margin: 36px 0 8px; text-wrap: balance; scroll-margin-top: 24px; }
+p { margin: 0 0 14px; }
+.lede { font-size: var(--step-1); color: var(--muted); max-width: 60ch; }
+a { color: var(--accent); }
+a:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+code, .mono { font-family: var(--font-mono); font-size: 0.875em; }
+code { background: var(--surface); padding: 1px 5px; border-radius: 4px; }
+.ui { font-weight: 600; }
+.eyebrow { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.09em; color: var(--accent); font-weight: 600; margin: 0 0 8px; }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--changed); vertical-align: middle; margin: 0 2px; }
+
+figure { margin: 20px 0 28px; }
+figure img, figure video { display: block; width: 100%; max-width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--shot-edge); background: var(--surface); }
+figcaption { font-size: var(--step--1); color: var(--muted); margin-top: 8px; max-width: 70ch; }
+figure.narrow img { max-width: 420px; }
+figure.mid img { max-width: 560px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 20px 0 28px; }
+.pair figure { margin: 0; }
+.pair.trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.pair.trio img { aspect-ratio: 1; object-fit: cover; }
+.side { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 28px; align-items: start; margin: 20px 0 28px; }
+.side figure { margin: 0; }
+.side > div { min-width: 0; }
+
+.video { margin: 28px 0 8px; }
+.video video { display: block; width: 100%; max-width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: 12px; border: 1px solid var(--shot-edge); background: var(--surface); }
+
+ol.flow { list-style: none; padding: 0; margin: 20px 0; display: grid; gap: 14px; counter-reset: s; }
+ol.flow li { counter-increment: s; display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 14px; align-items: start; }
+ol.flow li::before { content: counter(s); font-family: var(--font-title); font-size: 1rem; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+ol.flow b { display: block; }
+
+.tbl { overflow-x: auto; margin: 12px 0 24px; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9375rem; }
+th, td { text-align: left; vertical-align: top; padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line); }
+th { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); font-weight: 600; }
+td:first-child { white-space: nowrap; font-weight: 600; }
+td .mono, td.mono { color: var(--muted); white-space: nowrap; }
+tr.sub td:first-child { font-weight: 500; padding-left: 14px; }
+
+.note { background: var(--accent-soft); border-radius: 10px; padding: 14px 16px; margin: 16px 0 24px; }
+.note p:last-child { margin: 0; }
+
+.mats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 24px; margin-top: 20px; }
+.mat h3 { margin: 10px 0 4px; }
+.mat .imgs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.mat .imgs img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; border: 1px solid var(--shot-edge); display: block; }
+.mat dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 12px; font-size: 0.9375rem; margin: 8px 0; }
+.mat dt { color: var(--muted); }
+.mat dd { margin: 0; }
+.mat p { font-size: 0.9375rem; }
+
+kbd { font-family: var(--font-mono); font-size: 0.8125em; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--surface); }
+
+@media (max-width: 900px) {
+  .page { grid-template-columns: minmax(0, 1fr); gap: 0; padding-block: 24px 64px; }
+  nav.toc { position: static; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 0 12px; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+  nav.toc .brand, nav.toc .grp { grid-column: 1 / -1; }
+  .side { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 560px) {
+  .pair, .pair.trio, .mats { grid-template-columns: minmax(0, 1fr); }
+  h1 { font-size: 1.875rem; }
+}
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+</style>
+
+<div class="page">
+<nav class="toc" aria-label="Contents">
+  <a class="brand" href="#top">Flextex</a>
+  <a href="#demo">Demo video</a>
+  <a href="#workflow">The basic workflow</a>
+  <a href="#photo">Taking the photo</a>
+  <a href="#window">The window</a>
+  <span class="grp">Side panel</span>
+  <a href="#type">Material type</a>
+  <a href="#color">Color</a>
+  <a href="#size">Size</a>
+  <a href="#texture">Texture</a>
+  <a href="#coat">Clear coat</a>
+  <a href="#tiling">Tiling &amp; crop</a>
+  <a href="#advanced">Advanced properties</a>
+  <a href="#export">Export</a>
+  <span class="grp">Views and tools</span>
+  <a href="#island">Tool island</a>
+  <a href="#views">Preview, Photo &amp; crop, Maps</a>
+  <span class="grp">Using it</span>
+  <a href="#materials">Reference materials</a>
+  <a href="#keyshot">Into KeyShot</a>
+  <a href="#multilight">Multi-light capture</a>
+  <a href="#tips">Shortcuts and fixes</a>
+</nav>
+
+<main id="top">
+<div class="col">
+  <p class="eyebrow">Manual</p>
+  <h1>Flextex: from one photo to a KeyShot material</h1>
+  <p class="lede">Flextex turns a close-up photo of a surface into a tileable PBR material: base color, normal, roughness, height and AO, sized to the real world. It exports a U3M that KeyShot imports straight into its Material Graph.</p>
+  <div class="note">
+    <p><b>There will be bugs!</b> Flextex is experimental software. If something looks wrong or crashes, note what you did and which photo you used, and send it to whoever shared this manual with you.</p>
+  </div>
+</div>
+
+<section id="demo" class="video" aria-label="Demo video">
+  <video controls preload="metadata" playsinline poster="img/video-poster.jpg">
+    <source src="flextex-demo.mp4" type="video/mp4">
+  </video>
+  <p style="font-size:var(--step--1);color:var(--muted);margin-top:8px">A narrated walkthrough, about four minutes. The bench photo shows the crop, the cloth shows the tiling tools and the deeper settings. Sound plays after you press play.</p>
+</section>
+
+<div class="col">
+<h2 id="workflow">The basic workflow</h2>
+<ol class="flow">
+  <li><div><b>Open a photo.</b> Drop it on the window or click <span class="ui">Open photo</span>. HEIC, JPG, PNG and TIFF all work. On Windows, export HEIC as JPG first.</div></li>
+  <li><div><b>Answer three questions.</b> What the material is, where its color comes from, how big it is. Then click <span class="ui">Done</span>.</div></li>
+  <li><div><b>Place the crop.</b> On <span class="ui">Photo &amp; crop</span>, put the square on clean, evenly lit material. The swatch beside the photo shows it repeated.</div></li>
+  <li><div><b>Tune and check.</b> Set depth, roughness and the few type-specific settings while you watch the ray-traced preview.</div></li>
+  <li><div><b>Export.</b> Pick a name and resolution, click <span class="ui">Export…</span>, then import the <code>.u3m</code> in KeyShot.</div></li>
+</ol>
+<p>Every control has a short explanation in its tooltip. Hover it to see the tooltip.</p>
+<figure class="mid">
+  <img src="img/tooltip.png" alt="Hovering the Roughness slider shows its tooltip: 0 = glossy, 1 = matte." loading="lazy">
+</figure>
+
+<h2 id="photo">Taking the photo</h2>
+<p>The photo is the material. Flextex recovers the surface's relief from its shading, so the light in the photo matters more than the camera.</p>
+<ul>
+  <li><b>Straight on and in focus.</b> Hold the phone parallel to the surface. Fill the frame.</li>
+  <li><b>One light from the side.</b> Raking light shows the grain. Avoid flash, HDR and portrait mode.</li>
+  <li><b>A ruler at the edge</b> makes the real size exact later.</li>
+  <li><b>Keep edges and seams out of the area you'll use.</b> Anything inside the crop square repeats across the whole texture.</li>
+</ul>
+<div class="pair">
+  <figure>
+    <img src="img/bench-crop-bad.jpg" alt="The bench photo with the crop square covering the moulded grooves at the panel's edge." loading="lazy">
+    <figcaption>The first crop caught the bench's moulded grooves…</figcaption>
+  </figure>
+  <figure>
+    <img src="img/bench-ball-bad.jpg" alt="The preview ball covered in horizontal stripes from the grooves." loading="lazy">
+    <figcaption>…so they repeat as stripes around the ball.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/bench-crop-good.jpg" alt="The crop square moved and resized onto the flat textured panel." loading="lazy">
+    <figcaption>Resized and moved onto the flat panel…</figcaption>
+  </figure>
+  <figure>
+    <img src="img/bench-ball-good.jpg" alt="The preview ball with an even, fine texture and no stripes." loading="lazy">
+    <figcaption>…the texture is even.</figcaption>
+  </figure>
+</div>
+
+<h2 id="window">The window</h2>
+</div>
+<figure>
+  <img src="img/window.jpg" alt="The Flextex window: side panel on the left, tool island along the top, ray-traced preview of a wood ball in the middle." loading="lazy">
+  <figcaption>Side panel on the left, the tool island along the top, the current view in the middle. The file name sits bottom left of the view and what's happening (processing, export) bottom right.</figcaption>
+</figure>
+<div class="col">
+<p>The <b>side panel</b> holds everything that goes into the exported material, top to bottom in the order you'd normally set it. The <b>tool island</b> holds undo and redo, the three views, and tools that only change what you see. The window adapts as you resize it. When it's wide, the preview and the photo sit side by side. When it's narrow, the island's sliders fold into their menus.</p>
+<div class="note">
+  <p><span class="dot" aria-hidden="true"></span> A red dot on a section title means something in that section differs from its default. A small reset arrow appears after each changed setting. Click the arrow to put that one back.</p>
+</div>
+
+<h3>The setup questions</h3>
+<div class="side">
+  <figure><img src="img/setup.png" alt="The New material dialog: What is it? Wood, Looks like: Wood; Color: From photo or Known color; Size: Crop width 51.9 mm; Done." loading="lazy"></figure>
+  <div>
+    <p>Shown once, right after a photo opens. All three answers can be changed later in the side panel.</p>
+    <p><b>What is it?</b> sets every default. Flextex guesses from the photo and shows <span class="ui">Looks like: …</span> under the picker.</p>
+    <p><b>Color</b>: <span class="ui">From photo</span> keeps the photo's colors. <span class="ui">Known color</span> takes a hex value from a swatch or spec sheet.</p>
+    <p><b>Size</b>: the real width of the crop square, or the size of one grain. The start value is the type's typical grain, so measure it if scale matters.</p>
+  </div>
+</div>
+
+<h2 id="type">Material type</h2>
+<p>The picker at the top of the panel. The type sets the roughness range, relief depth, metalness, coat, sheen, transmission, subsurface and emission, picks the procedural structure, and decides which few settings the <a href="#texture">Texture</a> section shows.</p>
+<div class="tbl"><table>
+  <tr><th>Control</th><th>What it does</th></tr>
+  <tr><td>Type</td><td>Leather / leatherette, Fabric / woven textile, Velvet / suede / felt, Wood, Stone / terrazzo / concrete, Glazed ceramic, Plastic, matte / textured, Plastic, glossy, Rubber / silicone, Paint (gloss / satin), Powder coat, Car paint (metallic + clear coat), Anodized aluminum, Bare / brushed metal, Chrome / polished metal, Clear glass / clear plastic, Translucent / frosted plastic, Emissive (LED, backlit, screen), Paper / card, Other. Hover an entry for what it assumes.</td></tr>
+  <tr><td>Reset</td><td>Loads the type's defaults. Keeps color, size, crop and light. It turns solid when your settings still belong to the previous type.</td></tr>
+  <tr><td>Looks like</td><td>The guess from the photo. When it isn't already selected, <span class="ui">Use it</span> takes it.</td></tr>
+</table></div>
+<p>Before you tune anything, changing the type loads its defaults right away. After that, changing it keeps your settings, and <span class="ui">Reset</span> loads the new defaults.</p>
+
+<h2 id="color">Color</h2>
+<div class="side">
+  <figure><img src="img/panel-top.png" alt="The top of the side panel: type picker, Color, Size and Texture sections for wood." loading="lazy"></figure>
+  <div class="tbl"><table>
+    <tr><th>Setting</th><th>What it does</th></tr>
+    <tr><td>From photo / Known color</td><td>Keep every color in the photo, or lock the average to a hex value while keeping the photo's variation around it.</td></tr>
+    <tr><td>White point</td><td>Click it, then click something white or gray on the photo to remove a color cast. <kbd>Esc</kbd> cancels, the arrow undoes it.</td></tr>
+    <tr><td>Color variation</td><td><span class="mono">0–1</span> 0 is one flat color, 1 keeps all of the photo's variation. Wood defaults to 1, plastic to 0.1.</td></tr>
+    <tr><td>Brightness</td><td><span class="mono">±2 stops</span> Baked into the base color (From photo only).</td></tr>
+    <tr><td>Saturation</td><td><span class="mono">±1</span></td></tr>
+  </table></div>
+</div>
+<h3>Color › Advanced</h3>
+<div class="side">
+  <figure><img src="img/color-advanced.png" alt="The Advanced group under Color: Before, Reset color, Contrast, Hue, a histogram with black, midtone and white points, Color ranges, Recolor, Blur and Sharpen." loading="lazy"></figure>
+  <div class="tbl"><table>
+    <tr><th>Setting</th><th>What it does</th></tr>
+    <tr><td>Before</td><td>Shows the color without any adjustments.</td></tr>
+    <tr><td>Reset color</td><td>Clears every color adjustment, brightness and saturation included.</td></tr>
+    <tr><td>Contrast</td><td><span class="mono">±1</span></td></tr>
+    <tr><td>Hue</td><td><span class="mono">±180°</span> Turns every color around the wheel (From photo only).</td></tr>
+    <tr><td>Black point, Midtones, White point</td><td>Levels, over the histogram of the base color.</td></tr>
+    <tr><td>Color ranges</td><td>Hue, saturation or luminance for one family of colors: red, orange, yellow, green, aqua, blue, purple, magenta.</td></tr>
+    <tr><td>Recolor</td><td><span class="ui">Amount</span>, <span class="ui">Hue</span>, <span class="ui">Saturation</span>. Replaces the color with one hue and keeps the detail (From photo only).</td></tr>
+    <tr><td>Blur</td><td><span class="mono">0–24 px at 2K</span> Softens color noise. Stays seamless.</td></tr>
+    <tr><td>Sharpen</td><td><span class="mono">0–2</span></td></tr>
+  </table></div>
+</div>
+
+<h2 id="size">Size</h2>
+<p>The real-world scale, and it's exported. KeyShot gets the texture at the right size.</p>
+<div class="tbl"><table>
+  <tr><th>Setting</th><th>What it does</th></tr>
+  <tr><td>Crop width</td><td><span class="mono">2–2000 mm</span> The real width of the square on <span class="ui">Photo &amp; crop</span>. Easiest with a ruler in the photo. Resizing or turning the square keeps the scale.</td></tr>
+  <tr><td>Grain size</td><td><span class="mono">0.05–50 mm</span> The size of one bump, cell or thread, if that's what you know instead. Switching between the two keeps the size.</td></tr>
+</table></div>
+
+<h2 id="texture">Texture</h2>
+<p>Relief and finish, plus only the settings that matter for the type.</p>
+<div class="tbl"><table>
+  <tr><th>Setting</th><th>What it does</th></tr>
+  <tr><td>Depth (mm)</td><td><span class="mono">0.005–5</span> Peak-to-valley height. Sets the normal strength and the height map's range. The tooltip shows the current average slope.</td></tr>
+  <tr><td>Flip bumps and dents</td><td>Use it when the grain reads pushed in instead of raised.</td></tr>
+  <tr><td>Roughness</td><td><span class="mono">0–1</span> 0 is glossy, 1 is matte.</td></tr>
+</table></div>
+<p>Extra settings by type:</p>
+<div class="tbl"><table>
+  <tr><th>Type</th><th>Extra settings</th></tr>
+  <tr><td>Leather / leatherette</td><td>Sheen</td></tr>
+  <tr><td>Fabric / woven textile</td><td>Sheen, Metallic yarn</td></tr>
+  <tr><td>Velvet / suede / felt</td><td>Sheen, Sheen roughness</td></tr>
+  <tr><td>Wood</td><td>Lacquer, then Lacquer roughness and Lacquer thickness once lacquer is on</td></tr>
+  <tr><td>Stone / terrazzo / concrete</td><td>Polish, then Polish roughness and Polish thickness</td></tr>
+  <tr><td>Glazed ceramic</td><td>Glaze roughness, Glaze thickness</td></tr>
+  <tr><td>Car paint (metallic + clear coat)</td><td>Metallic flake, Clear coat roughness, Clear coat thickness</td></tr>
+  <tr><td>Clear glass / clear plastic</td><td>IOR (1.5 for glass and plastic, 1.33 for water)</td></tr>
+  <tr><td>Translucent / frosted plastic</td><td>Subsurface, Scatter distance (mm)</td></tr>
+  <tr><td>Emissive (LED, backlit, screen)</td><td>Glow strength, glow color, <span class="ui">× texture</span> (the base color masks the glow)</td></tr>
+  <tr><td>Everything else</td><td>Depth (mm), Flip bumps and dents and Roughness only. The rest is under <a href="#advanced">Advanced properties</a>.</td></tr>
+</table></div>
+
+<h3 id="coat">The clear coat and its thickness</h3>
+<p><b>Lacquer, Polish and Glaze are all the same setting:</b> a clear, glossy layer on top of the material, called by the word each trade uses. Under <a href="#advanced">Advanced properties</a> it's <span class="ui">Clear coat</span> for every material, so any type can have one. The material's own gloss is a separate setting, <span class="ui">Roughness</span>.</p>
+<div class="side">
+  <figure><img src="img/lacquer.png" alt="Texture section for wood with lacquer on: Lacquer 0.40, Lacquer roughness 0.15, and Lacquer thickness between Thick and Thin." loading="lazy"></figure>
+  <div>
+    <p>Once a coat is on, a <b>thickness</b> control appears beneath it, running from <span class="ui">Thick</span> to <span class="ui">Thin</span>.</p>
+    <p><b>Thick</b> is a smooth layer that fills the texture, like resin poured over it: one clean highlight sits on top. <b>Thin</b> follows the texture, so the highlight breaks up along the grain or weave and the material itself looks glossy.</p>
+    <p>Wood starts fairly thin (a thin lacquer shows the grain), glazed ceramic a little thin, and everything else thick.</p>
+  </div>
+</div>
+<div class="pair">
+  <figure>
+    <img src="img/coat-thick.jpg" alt="Cloth ball with a clear coat set to Thick: one soft, smooth highlight over the weave." loading="lazy">
+    <figcaption>Cloth with a clear coat, <span class="ui">Thick</span>: a smooth shell over the weave.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/coat-thin.jpg" alt="The same cloth ball with the coat set to Thin: the highlight breaks into glints along the threads." loading="lazy">
+    <figcaption>The same coat, <span class="ui">Thin</span>: the threads themselves catch the light.</figcaption>
+  </figure>
+</div>
+
+<h2 id="tiling">Tiling &amp; crop</h2>
+<p>How the texture repeats, and which part of the photo it comes from. This section opens when you switch to <span class="ui">Photo &amp; crop</span>. The three icons pick the mode:</p>
+<div class="tbl"><table>
+  <tr><th>Mode</th><th>What it is</th><th>Best for</th></tr>
+  <tr><td>Seamless tile</td><td>The crop itself, edges blended.</td><td>Most faithful up close. Small parts.</td></tr>
+  <tr><td>Large</td><td>One big texture stitched from photo patches along hidden seams. It still tiles.</td><td>Big surfaces where real detail matters: leather, stone, concrete, paper.</td></tr>
+  <tr><td>Procedural</td><td>Generated from the photo's statistics. Exactly periodic, no seams or patches at any size. Fine cells come out a little softer.</td><td>Very even surfaces, and weaves.</td></tr>
+</table></div>
+<div class="tbl"><table>
+  <tr><th>Setting</th><th>What it does</th></tr>
+  <tr><td>Crop (px)</td><td>The square taken from the photo. You can also drag it on the photo.</td></tr>
+  <tr><td>Rotation</td><td><span class="mono">±45°</span> Turns the square so a weave or grid runs straight. Guides show while you adjust it.</td></tr>
+  <tr><td>Straighten</td><td>Measures the angle and turns the crop to square up a weave or grid (shown when one is detected). A fabric that's clearly off is straightened once automatically. Undo turns it back.</td></tr>
+  <tr><td>Seam blend</td><td><span class="mono">2–75 %</span> Tile only. The border blended to hide the seam. Wider makes a softer seam.</td></tr>
+  <tr><td>Size (mm)</td><td><span class="mono">20–3000</span> Large and procedural. The real size of the whole texture, e.g. 300 mm for a seat panel.</td></tr>
+  <tr><td>Allow 180° turns</td><td>Large only. More variety. Turn it off for directional materials: wood, weaves, brushed metal.</td></tr>
+  <tr><td>New variation</td><td>A different arrangement. The number beside it is the seed: same number, same arrangement.</td></tr>
+  <tr><td>Source area (× crop)</td><td><span class="mono">1–3</span> How much photo around the crop to learn from. Bigger gives more variety. Drawn on the photo as a dashed square.</td></tr>
+</table></div>
+</div>
+
+<div class="pair trio">
+  <figure>
+    <img src="img/rotation.jpg" alt="The cloth photo with the crop square turned a few degrees and alignment guides drawn across it." loading="lazy">
+    <figcaption>Rotation shows guides to line the weave up with.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/procedural-zoom.jpg" alt="The swatch zoomed in to one map pixel per screen pixel on the procedural cloth, showing individual threads." loading="lazy">
+    <figcaption>A large or procedural texture opens zoomed out to show all of it. Scroll on the swatch, or click <span class="ui">1:1</span>, to see the threads.</figcaption>
+  </figure>
+  <figure>
+    <img src="img/procedural-6x6.jpg" alt="The tiling swatch zoomed out to six by six copies of the procedural woven texture, with no visible repeat." loading="lazy">
+    <figcaption>The same texture at <span class="ui">6 × 6</span>: no seams, no visible repeat.</figcaption>
+  </figure>
+</div>
+
+<div class="col">
+<h3>Procedural structure</h3>
+<div class="side">
+  <figure><img src="img/procedural-panel.png" alt="Tiling & crop in procedural mode for fabric: Size 300 mm, Structure Woven lattice, Weave regularity, Mottling, Groove sharpness, New variation, Source area." loading="lazy"></figure>
+  <div>
+    <p>On top of the statistics, procedural builds a <b>Structure</b>, picked by the type. You can change it.</p>
+    <div class="tbl"><table>
+      <tr><th>Structure</th><th>Its settings</th></tr>
+      <tr><td>Plain (statistics only)</td><td>No structure of its own.</td></tr>
+      <tr><td>Wood grain</td><td>Grain lines, Growth rings, Ring waviness (0 is straight, quarter-sawn; higher gives flat-sawn arcs), Grain sharpness</td></tr>
+      <tr><td>Woven lattice</td><td>Weave regularity, Mottling (heathered or slubbed yarn), Groove sharpness</td></tr>
+      <tr><td>Pebbled cells (leather)</td><td>Cell strength, Groove sharpness</td></tr>
+      <tr><td>Flecks (stone, terrazzo)</td><td>Fleck amount, Fleck sharpness</td></tr>
+    </table></div>
+    <p>1 means "as in the photo" for the strengths. Sharpness matches the photo's depth distribution: 1 gives crisp grooves, grain or chips, 0 gives soft bumps.</p>
+  </div>
+</div>
+
+<h2 id="advanced">Advanced properties</h2>
+<div class="side">
+  <figure><img src="img/advanced.png" alt="Advanced properties opened: Shape recovery, Light in the photo, Material properties and Relief in color groups." loading="lazy"></figure>
+  <div class="tbl"><table>
+    <tr><th>Setting</th><th>What it does</th></tr>
+    <tr><td colspan="2" style="white-space:normal">Shape recovery</td></tr>
+    <tr class="sub"><td>Denoise (px)</td><td><span class="mono">0–4</span> Blur before recovering height. Raise it for noisy photos.</td></tr>
+    <tr class="sub"><td>Directional shading</td><td>How much to trust shading along the light, versus "darker is lower".</td></tr>
+    <tr class="sub"><td>Isotropy</td><td>Evens out detail across directions. Lower for weaves, brushed metal, wood.</td></tr>
+    <tr class="sub"><td>Regularization</td><td>Higher gives fewer streaks and softer relief.</td></tr>
+    <tr><td colspan="2" style="white-space:normal">Light in the photo</td></tr>
+    <tr class="sub"><td>Light from</td><td>The detected direction (0° is from the right, 90° from the bottom). <span class="ui">Override</span> sets it when the detection is wrong.</td></tr>
+    <tr><td colspan="2" style="white-space:normal">Material properties</td></tr>
+    <tr class="sub"><td>All of them</td><td>Metalness, Specular, Clear coat, Sheen, Transmission, Subsurface, Emission. Their dependents (coat roughness and <a href="#coat">coat thickness</a>, sheen roughness, IOR, scatter distance) show once the parent is on.</td></tr>
+    <tr><td colspan="2" style="white-space:normal">Relief in color</td></tr>
+    <tr class="sub"><td>Rougher (Peaks ↔ Crevices)</td><td>Which is rougher. Towards crevices for dust and wear in the grooves, towards peaks for worn, shinier tops.</td></tr>
+    <tr class="sub"><td>Tone from relief</td><td>Lighter peaks and darker crevices in the base color.</td></tr>
+    <tr class="sub"><td>Ambient occlusion</td><td>Strength of the AO map.</td></tr>
+  </table></div>
+</div>
+<p>With a multi-light capture the slopes are measured, so the single-photo recovery settings and <span class="ui">Light in the photo</span> are hidden. A <span class="ui">Lights</span> section appears instead (see <a href="#multilight">Multi-light capture</a>).</p>
+
+<h2 id="export">Export</h2>
+<div class="side">
+  <figure><img src="img/export.png" alt="The Export section: Name, Resolution 1K 2K 4K, Export button, Show folder, and the Formats group with U3M, with displacement, PNG texture set, glTF .glb and MaterialX." loading="lazy"></figure>
+  <div class="tbl"><table>
+    <tr><th>Setting</th><th>What it does</th></tr>
+    <tr><td>Name</td><td>Used for the folder and every file.</td></tr>
+    <tr><td>Resolution</td><td>1K / 2K / 4K for a tile. 2K / 4K / 8K for a large or procedural texture, where the tooltip says which one matches the photo's detail.</td></tr>
+    <tr><td>Export…</td><td>Pick a folder. <span class="ui">Show folder</span> opens it afterwards.</td></tr>
+    <tr><td>Formats</td><td><span class="ui">U3M</span> (tick <span class="ui">with displacement</span> to include the height map), <span class="ui">PNG texture set</span>, <span class="ui">glTF .glb</span>, <span class="ui">MaterialX / OpenPBR (.mtlx)</span>. All on by default except displacement.</td></tr>
+  </table></div>
+</div>
+<div class="tbl"><table>
+  <tr><th>File</th><th>Use</th></tr>
+  <tr><td class="mono">&lt;name&gt;_u3m/&lt;name&gt;.u3m</td><td>KeyShot: Library › Materials › Import. Keep it in its folder: it loads <code>textures/</code> from beside it.</td></tr>
+  <tr><td class="mono">&lt;name&gt;.glb</td><td>KeyShot: File › Import. A 30 cm plane carrying the full material, including coat, transmission, sheen and emission.</td></tr>
+  <tr><td class="mono">PNG set</td><td>basecolor, normal_gl (normal_dx if the bumps look inverted), roughness, ao, 16-bit height, metallic, ORM.</td></tr>
+  <tr><td class="mono">&lt;name&gt;.mtlx</td><td>MaterialX with an OpenPBR Surface, for other tools.</td></tr>
+  <tr><td class="mono">&lt;name&gt;_settings.json</td><td>Every setting used, to reproduce the material.</td></tr>
+</table></div>
+<p>U3M has no emission slot. For glowing materials use the <code>.glb</code> or <code>.mtlx</code>.</p>
+<p>A coat that isn't fully thick also exports its own texture: in the U3M a separate <code>&lt;name&gt;_coat_normal.png</code>, in the <code>.glb</code> and <code>.mtlx</code> the normal map at the coat's strength.</p>
+
+<h2 id="island">Tool island</h2>
+<p>Everything in the island changes only what you see. None of it is exported. Tools with a small corner mark open a menu.</p>
+</div>
+<figure>
+  <img src="img/island-preview.png" alt="The tool island on the Preview: undo, redo, three view buttons, ball, cube, object size slider, lighting, floor, level picker and slider, ruler, theme." loading="lazy">
+</figure>
+<div class="col">
+<div class="tbl"><table>
+  <tr><th>Tool</th><th>What it does</th></tr>
+  <tr><td>Undo / Redo</td><td><kbd>Cmd</kbd>+<kbd>Z</kbd> and <kbd>Shift</kbd>+<kbd>Cmd</kbd>+<kbd>Z</kbd> on Mac, <kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Ctrl</kbd>+<kbd>Y</kbd> on Windows.</td></tr>
+  <tr><td>Preview · Photo &amp; crop · Maps</td><td>The three <a href="#views">views</a>.</td></tr>
+  <tr><td>Ball / Cube</td><td>The preview object.</td></tr>
+  <tr><td>Size</td><td><span class="mono">5–1000 mm</span> Ball diameter or cube edge. Preview only: the texture size is set under <a href="#size">Size</a>.</td></tr>
+  <tr><td>Lighting</td><td>Studio softbox, Three-point, Overcast / soft, Sun + sky, Rim / backlit, Dark studio, strip lights. Drag on the preview to move the key light.</td></tr>
+  <tr><td>Floor</td><td>Gray checker, White paper (cyc), Glossy white, Satin gray, Black gloss (acrylic), Mirror.</td></tr>
+  <tr><td>Level</td><td>Pick Exposure, Lights or Environment, then set it with the slider beside it.</td></tr>
+  <tr><td>Ruler</td><td>A scale ruler on the floor in front of the object.</td></tr>
+  <tr><td>Auto crop</td><td>Photo &amp; crop only. Moves the square to the sharpest, most evenly lit area.</td></tr>
+  <tr><td>Grid lines</td><td>Photo &amp; crop only. Lines on the swatch where the texture repeats.</td></tr>
+  <tr><td>White point</td><td>Photo &amp; crop only. Same as the button under <a href="#color">Color</a>.</td></tr>
+  <tr><td>Theme</td><td>Switches between light and dark.</td></tr>
+</table></div>
+<div class="pair" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+  <figure><img src="img/menu-lighting.png" alt="The Lighting menu with six light rigs." loading="lazy"></figure>
+  <figure><img src="img/menu-floor.png" alt="The Floor menu with six floors." loading="lazy"></figure>
+  <figure><img src="img/menu-level.png" alt="The Level menu: Exposure, Lights, Environment." loading="lazy"></figure>
+</div>
+
+<h2 id="views">Preview, Photo &amp; crop, Maps</h2>
+<h3>Preview</h3>
+<p>A small built-in ray tracer with soft shadows, coat, transmission, subsurface, sheen and emission. Drag anywhere on it to move the light. Past the faint ring the light goes behind the object, which is how you check backlit and translucent materials.</p>
+<h3>Photo &amp; crop</h3>
+</div>
+<figure>
+  <img src="img/photo-crop.jpg" alt="Photo & crop: the bench photo with the crop square on the flat panel, a light-direction arrow, and the 3 by 3 swatch on the right." loading="lazy">
+  <figcaption>Drag inside the square to move it, drag a corner to resize it. The arrow is the light direction Flextex detected. The faint inner square is one tile; the band around it is the seam blend.</figcaption>
+</figure>
+<div class="col">
+<p>The swatch on the right shows the result repeated: 3 × 3 tiles, or 2 × 2 of a large texture. Scroll to zoom, drag to pan, double-click to fit. <span class="ui">6 × 6</span> zooms out to spot repeats, <span class="ui">Fit</span> goes back, and <span class="ui">1:1</span> shows one map pixel per screen pixel. The caption under it gives the real size and a scale bar.</p>
+<h3>Maps</h3>
+</div>
+<figure>
+  <img src="img/maps.jpg" alt="The Maps view for wood: base color, normal, roughness, height and ambient occlusion." loading="lazy">
+  <figcaption>Base color, normal (OpenGL), roughness, height and ambient occlusion: the maps that get exported.</figcaption>
+</figure>
+
+<div class="col">
+<h2 id="materials">Reference materials</h2>
+<p>Four photos to practice on, each chosen to show one part of the app. Left is the photo, right is the preview with that type's defaults. The sizes are the app's starting guesses. Measure the real sample before you use one for production.</p>
+<div class="mats">
+  <div class="mat">
+    <div class="imgs"><img src="img/ref-bench-photo.jpg" alt="Photo of the dark textured bench surface with moulded grooves." loading="lazy"><img src="img/ref-bench-ball.jpg" alt="Preview ball of the bench material." loading="lazy"></div>
+    <h3>Bench: textured plastic</h3>
+    <dl><dt>Type</dt><dd>Plastic, matte / textured</dd><dt>Shows</dt><dd>Placing the crop</dd></dl>
+    <p>The guess is uncertain here, so pick the type yourself. The flat panel is surrounded by grooves and edges: keep the square inside it (see <a href="#photo">Taking the photo</a>). <span class="ui">Color variation</span> stays low because the color is uniform.</p>
+  </div>
+  <div class="mat">
+    <div class="imgs"><img src="img/ref-fabric-photo.jpg" alt="Photo of a gray woven cloth." loading="lazy"><img src="img/ref-fabric-ball.jpg" alt="Preview ball of the cloth." loading="lazy"></div>
+    <h3>Cloth: woven fabric</h3>
+    <dl><dt>Type</dt><dd>Fabric / woven textile</dd><dt>Shows</dt><dd>Tiling &amp; crop, procedural</dd></dl>
+    <p>Recognized as a woven lattice. Use <span class="ui">Rotation</span> or <span class="ui">Straighten</span> so the threads run square, then <span class="ui">Procedural</span> with <span class="ui">Woven lattice</span> for any size without seams. <span class="ui">Sheen</span> gives the soft rim light of fibers.</p>
+  </div>
+  <div class="mat">
+    <div class="imgs"><img src="img/ref-wood-photo.jpg" alt="Photo of pale wood with vertical grain and soft growth rings." loading="lazy"><img src="img/ref-wood-ball.jpg" alt="Preview ball of the wood." loading="lazy"></div>
+    <h3>Wood</h3>
+    <dl><dt>Type</dt><dd>Wood</dd><dt>Shows</dt><dd>Color from the photo, Lacquer</dd></dl>
+    <p>The color variation is the grain, so keep <span class="ui">From photo</span>. Add <span class="ui">Lacquer</span> for finished wood. For large panels, procedural <span class="ui">Wood grain</span> adds growth rings and ring waviness.</p>
+  </div>
+  <div class="mat">
+    <div class="imgs"><img src="img/ref-stone-photo.jpg" alt="Photo of gray quartz with small dark flecks." loading="lazy"><img src="img/ref-stone-ball.jpg" alt="Preview ball of the stone." loading="lazy"></div>
+    <h3>Stone: quartz / terrazzo</h3>
+    <dl><dt>Type</dt><dd>Stone / terrazzo / concrete</dd><dt>Shows</dt><dd>Real color speckle, Polish</dd></dl>
+    <p>A random material, so <span class="ui">Large</span> (from photo patches) works well for countertops. <span class="ui">Polish</span> adds a clear layer for honed or polished stone. Procedural uses <span class="ui">Flecks</span>.</p>
+  </div>
+</div>
+
+<h2 id="keyshot">Into KeyShot</h2>
+<ol class="flow">
+  <li><div><b>Import Material (recommended).</b> In the Library's Materials tab, click Import and pick <code>&lt;name&gt;_u3m/&lt;name&gt;.u3m</code>. Base color, roughness and normal come in wired up and sized to the real tile. If KeyShot refuses it, try the copy in <code>_u3m1.0/</code>.</div></li>
+  <li><div><b>Or File › Import the <code>.glb</code>.</b> A 30 cm plane with the full material. KeyShot 2025.3 and later bring glTF materials into the Material Graph.</div></li>
+  <li><div><b>Or build it by hand</b> in the Material Graph from the PNGs: basecolor to Base Color, roughness to Roughness, normal_gl to Bump (set it to Normal Map). Size every texture node to the tile size in <code>_settings.json</code>.</div></li>
+</ol>
+<div class="note">
+  <p><b>Check it in your KeyShot scene.</b> KeyShot's lighting won't match the Flextex preview exactly, so you may need to readjust a few settings, like depth, roughness or the coat, to suit your scene. Set the lighting and floor in Flextex close to what you use in KeyShot, compare the two, adjust, and export again.</p>
+</div>
+
+<h2 id="multilight">Multi-light capture</h2>
+<p>A single photo only shows slopes along its light, so the detail across it has to be guessed. With 3 to 6 photos of the same spot, each lit from a different side, Flextex measures the surface instead: true normals, color without shading, and the relief depth in millimeters. Click <span class="ui">Multi-light</span> or drop several photos at once.</p>
+<ul>
+  <li><b>Fix the phone</b> on a tripod or a stack of books, pointing straight down. Use the self-timer, and lock focus and exposure.</li>
+  <li><b>One lamp in a dark room,</b> about 1 m away and about 45° high. Move only the lamp: right, bottom, left, top. Four shots is the standard set, five or six is more robust.</li>
+  <li><b>No flash, HDR or portrait mode.</b></li>
+</ul>
+<p>The <span class="ui">Lights</span> section lists each photo with its detected direction and alignment, with an <span class="ui">Override</span> per photo. <span class="ui">Light height</span> sets the lamp elevation and <span class="ui">Use measured depth</span> applies the measured relief. The <span class="ui">PHOTOMETRIC · fit</span> badge is green under about 6%: that's a good capture. With exactly 3 photos the fit is always exact, so shoot a fourth to check it.</p>
+
+<h2 id="tips">Shortcuts and fixes</h2>
+<div class="tbl"><table>
+  <tr><th>If…</th><th>Try</th></tr>
+  <tr><td>Stripes or a visible repeat</td><td>Move the crop off edges, seams and grooves. Check at <span class="ui">6 × 6</span>. For big surfaces, use Large or Procedural.</td></tr>
+  <tr><td>Bumps look pushed in</td><td><span class="ui">Flip bumps and dents</span>, or use <code>normal_dx</code> in KeyShot.</td></tr>
+  <tr><td>Relief too strong or too flat</td><td><span class="ui">Depth (mm)</span>. The tooltip shows the average slope.</td></tr>
+  <tr><td>Streaky relief</td><td>Raise <span class="ui">Regularization</span> or <span class="ui">Denoise</span> under Advanced properties.</td></tr>
+  <tr><td>Coat looks like a glass shell</td><td>Move its thickness towards <span class="ui">Thin</span> so the coat follows the texture.</td></tr>
+  <tr><td>Color cast</td><td><span class="ui">White point</span>, then click something neutral. Or use <span class="ui">Known color</span>.</td></tr>
+  <tr><td>Weave runs at an angle</td><td><span class="ui">Straighten</span>, or drag <span class="ui">Rotation</span>.</td></tr>
+  <tr><td>Wrong scale in KeyShot</td><td>Set <span class="ui">Size</span> from a ruler in the photo and export again.</td></tr>
+  <tr><td>Emission missing in KeyShot</td><td>U3M has no emission slot. Import the <code>.glb</code>.</td></tr>
+</table></div>
+<p style="color:var(--muted);font-size:var(--step--1);margin-top:40px">Build and command-line details live in <code>app/README.md</code>.</p>
+</div>
+</main>
+</div>
