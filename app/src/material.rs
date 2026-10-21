@@ -41,7 +41,7 @@ impl Kind {
             Kind::Fabric => "Fabric / woven textile",
             Kind::Velvet => "Velvet / suede / felt",
             Kind::Wood => "Wood",
-            Kind::Stone => "Stone / concrete / plaster",
+            Kind::Stone => "Stone / terrazzo / concrete",
             Kind::Ceramic => "Glazed ceramic",
             Kind::PlasticMatte => "Plastic, matte / textured",
             Kind::PlasticGloss => "Plastic, glossy",
@@ -65,7 +65,7 @@ impl Kind {
             Kind::Fabric => "Weave is directional; yarn colour varies. Soft sheen at grazing angles.",
             Kind::Velvet => "Strong rim sheen from the pile; very rough.",
             Kind::Wood => "Colour variation IS the grain; relief is shallow. Optional lacquer coat.",
-            Kind::Stone => "Deep, rough relief with real colour speckle.",
+            Kind::Stone => "Real colour speckle; rough relief unless polished (Polish adds a clear coat).",
             Kind::Ceramic => "Colour body under a glossy glaze (clear coat).",
             Kind::PlasticMatte => "Moulded texture, dielectric, satin.",
             Kind::PlasticGloss => "Smooth, glossy dielectric.",
@@ -123,10 +123,10 @@ impl Knob {
     }
     pub fn tip(self) -> &'static str {
         match self {
-            Knob::Metalness => "1 for metals and anodized; 0 for paint, plastic, fabric.",
+            Knob::Metalness => "1 for metals and anodized; 0 for paint and plastic. Part-way for metallic yarn or car-paint flake.",
             Knob::Specular => "Strength of the reflection on non-metals.",
             Knob::Ior => "Bends light through see-through materials: 1.5 glass and most plastics, 1.33 water.",
-            Knob::Coat => "Clear layer on top: lacquer, glaze, car-paint clear coat.",
+            Knob::Coat => "Clear layer on top: lacquer, glaze, polish, car-paint clear coat.",
             Knob::CoatRoughness => "0 = mirror-like coat, higher = satin coat.",
             Knob::Sheen => "Soft rim of light from fibres (fabric, velvet).",
             Knob::SheenRoughness => "Lower = tighter, brighter rim.",
@@ -187,7 +187,9 @@ impl Kind {
     /// name for them. Everything else stays under Advanced.
     pub fn knobs(self) -> &'static [(Knob, &'static str)] {
         match self {
-            Kind::Leather | Kind::Fabric => &[(Knob::Sheen, "Sheen")],
+            Kind::Leather => &[(Knob::Sheen, "Sheen")],
+            Kind::Fabric => &[(Knob::Sheen, "Sheen"), (Knob::Metalness, "Metallic yarn")],
+            Kind::Stone => &[(Knob::Coat, "Polish"), (Knob::CoatRoughness, "Polish roughness")],
             Kind::Velvet => &[(Knob::Sheen, "Sheen"), (Knob::SheenRoughness, "Sheen roughness")],
             Kind::Wood => &[(Knob::Coat, "Lacquer"), (Knob::CoatRoughness, "Lacquer roughness")],
             Kind::Ceramic => &[(Knob::CoatRoughness, "Glaze roughness")],

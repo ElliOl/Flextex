@@ -32,20 +32,28 @@ rubber, paint, powdercoat, carpaint, anodized, metal, chrome, clear, translucent
 ## Workflow
 
 1. **Open or drop a photo.** A short setup asks what the material is (pre-selected when the photo makes it clear),
-   where its colour comes from, and the size of the grain.
+   where its colour comes from, and how big it is. The size is given as the real width of the crop square (start
+   value from the type's typical grain); a ruler in the photo makes it exact. Resizing or turning the square keeps
+   the scale.
 2. **The material type sets every default.** That covers roughness range, relief depth, metalness, coat, transmission
    (clear), subsurface (translucent), sheen (fabric) and emission. The side panel shows only the few settings that
-   matter for that type (e.g. *Lacquer* for wood, *Subsurface* for translucent); everything else is under *Advanced*,
-   whose header counts what differs from the type's defaults. Changing the type takes its defaults right away until
-   you've tuned something; after that *Reset* loads them.
-3. **Get the colour right.** *From the photo* keeps all of its colours (terrazzo, wood, prints): use *Pick white point*
-   and click something white or grey on the photo to remove a colour cast, then *Colour variation*, *Brightness* and
-   *Saturation*. *More colour* has contrast, levels, per-hue ranges, recolour, blur and sharpen. *Match a known colour*
+   matter for that type (e.g. *Lacquer* for wood, *Polish* for stone and terrazzo, *Metallic yarn* for fabric,
+   *Subsurface* for translucent); everything else is under *Advanced*. A muted red dot marks every setting that
+   differs from its default, and every section containing one; click a setting's dot to reset it. Changing the type
+   takes its defaults right away until you've tuned something; after that *Reset* loads them.
+3. **Get the colour right.** *From photo* keeps all of its colours (terrazzo, wood, prints): use *White point* and
+   click something white or grey on the photo to remove a colour cast, then *Colour variation*, *Brightness* and
+   *Saturation*. *More colour* has contrast, levels, per-hue ranges, recolour, blur and sharpen. *Known colour*
    instead locks the average to a hex value from a swatch or spec sheet, keeping the photo's variation around it.
-4. **Tweak and watch the preview.** On *Photo & crop*, drag the square (or its corner handles) to choose the area;
-   the flat swatch next to the photo shows the current result repeated, so you can judge the tiling. Drag on the preview to move the light; dragging past the faint ring puts it behind
-   the object (backlight). *Tiling & crop* in the side panel opens when you switch to *Photo & crop*; *Maps* shows the
-   textures. Explanations live in tooltips: hover any control.
+4. **Tweak and watch the preview.** The tool island along the top holds file, undo, the three views (Preview,
+   Photo & crop, Maps) and each view's own tools: ball / cube, object size, lighting and levels, floor and ruler on
+   the preview; auto crop, grid lines and the white point on the photo; plus the light / dark / system theme. Tools
+   with a corner mark open a menu. On *Photo & crop*, drag the square (or its corner handles) to choose the area;
+   the flat swatch beside it shows the result repeated. *Rotation* in *Tiling & crop* turns the square (guides show
+   while you adjust it) so a weave or grid runs straight; *Straighten* measures the angle, and a fabric that's clearly
+   off is straightened once automatically (undo turns it back). Drag on the preview to move the light; past the faint
+   ring puts it behind the object. *Tiling & crop* opens when you switch to *Photo & crop*. Explanations live in
+   tooltips: hover any control.
 5. **Export.** Everything in the UI goes into the files.
 
 | Export | Use in KeyShot |
@@ -77,7 +85,8 @@ the photo. CLI: `--procedural 300`.
 On top of the statistics it builds a **Structure**, picked by the material type and changeable in *Tiling & crop*:
 *Plain*, *Wood grain*, *Woven lattice*, *Pebbled cells* (leather) or *Flecks* (stone, terrazzo). Wood grain adds
 *Grain lines*, *Growth rings* and *Ring waviness* (0 = straight, quarter-sawn; higher = flat-sawn arcs); pebbled cells
-add *Cell strength*. The defaults are the tuned look, and *Reset* brings them back. CLI: `--structure grain`.
+add *Cell strength*; a woven lattice adds *Weave regularity* and *Mottling* (heathered or slubbed yarn); flecks add
+*Fleck amount* (how many chips). The defaults are the tuned look, and *Reset* brings them back. CLI: `--structure grain`.
 
 ### Large, from photo patches
 
@@ -153,6 +162,8 @@ path is unchanged.
   fonts are loaded.
 - `grade.rs`: base-colour adjustments (levels, contrast, hue/saturation, 8-band HSL, colorize, blur, sharpen).
 - `app/panel.rs`: the side panel (per-type settings, Advanced, sections that follow the active tab).
+- `theme.rs`: the colour system (Radix Gray, a sage accent, light and dark). `widgets.rs`: segmented controls,
+  soft / ghost / primary buttons, sections, the tool island, changed dots.
 - `preview.rs`: analytic ray tracer for the viewport: sphere or hovering cube, 6 light rigs with soft shadows, 6 floors
   (incl. reflective), scale ruler; GGX, coat, transmission, subsurface glow, sheen, emission, mipmaps.
 - `export.rs`: PNG, U3M 1.1/1.0 + U3MA, glTF binary, MaterialX.

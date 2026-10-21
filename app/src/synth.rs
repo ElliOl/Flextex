@@ -31,17 +31,24 @@ pub struct ProcTune {
     pub waviness: f32,
     /// leather: how much the pebbled cells take over the height (0 = none)
     pub cells: f32,
+    /// weave: strength of the regular repeat (multiplier on the photo's lattice)
+    pub weave: f32,
+    /// weave: blotchy variation across several threads (multiplier; 0 = even)
+    pub mottling: f32,
+    /// stone / terrazzo: how many chips (widens the tone's heavier tail; 1 = as in the photo)
+    pub flecks: f32,
 }
 
 impl Default for ProcTune {
     fn default() -> Self {
-        ProcTune { grain_lines: 0.7, rings: 1.0, waviness: 1.0, cells: 0.5 }
+        ProcTune { grain_lines: 0.7, rings: 1.0, waviness: 1.0, cells: 0.5, weave: 1.0, mottling: 1.0, flecks: 1.0 }
     }
 }
 
 impl ProcTune {
-    pub fn key(&self) -> [u32; 4] {
-        [self.grain_lines.to_bits(), self.rings.to_bits(), self.waviness.to_bits(), self.cells.to_bits()]
+    pub fn key(&self) -> [u32; 7] {
+        [self.grain_lines.to_bits(), self.rings.to_bits(), self.waviness.to_bits(), self.cells.to_bits(),
+         self.weave.to_bits(), self.mottling.to_bits(), self.flecks.to_bits()]
     }
 }
 
@@ -457,13 +464,29 @@ fn turn90(f: &Field) -> Field {
 
 /// Rank-match `f` onto the value distribution of `target`, by `amount` (0..1). With `keep_std`
 /// only the shape of the distribution is taken (target rescaled to `f`'s current spread).
-fn hist_match(f: &mut Field, target: &Field, amount: f32, keep_std: bool) {
+/// `tails` > 1 sends more of `f` to the target's heavier tail (more flecks), < 1 fewer; 1 = plain match.
+fn hist_match(f: &mut Field, target: &Field, amount: f32, keep_std: bool, tails: f32) {
     let mut t: Vec<f32> = target.d.clone();
     t.sort_by(|a, b| a.total_cmp(b));
     let mut order: Vec<usize> = (0..f.d.len()).collect();
     order.sort_by(|&i, &j| f.d[i].total_cmp(&f.d[j]));
     let len = order.len();
     let tl = t.len();
+    // the heavier tail (dark chips on a light ground: the low end) is widened or narrowed
+    let low_tail = crate::pipeline::skew(target) < 0.0;
+    let warp = |q: f64| -> f64 {
+        if (tails - 1.0).abs() < 1e-4 {
+            return q;
+        }
+        let u = 2.0 * q - 1.0;
+        let on_tail = if low_tail { u < 0.0 } else { u > 0.0 };
+        if !on_tail {
+            return q;
+        }
+        let w = u.signum() * u.abs().powf(1.0 / tails.max(0.05) as f64);
+        (w + 1.0) / 2.0
+    };
+    let pick = |t: &[f32], rank: usize| t[((warp((rank as f64 + 0.5) / len as f64) * tl as f64) as usize).min(tl - 1)];
     // match spread first so the blend mixes like with like
     let (sm, ss) = (f.mean(), f.std().max(1e-9));
     let (tm, ts) = (target.mean(), target.std());
@@ -471,8 +494,7 @@ fn hist_match(f: &mut Field, target: &Field, amount: f32, keep_std: bool) {
         let k = ss / ts.max(1e-9);
         t.iter_mut().for_each(|v| *v = sm + (*v - tm) * k);
         for (rank, &i) in order.iter().enumerate() {
-            let q = t[((rank as f64 + 0.5) / len as f64 * tl as f64) as usize % tl];
-            f.d[i] = (1.0 - amount) * f.d[i] + amount * q;
+            f.d[i] = (1.0 - amount) * f.d[i] + amount * pick(&t, rank);
         }
         return;
     }
@@ -480,8 +502,7 @@ fn hist_match(f: &mut Field, target: &Field, amount: f32, keep_std: bool) {
         *v = (*v - sm) / ss * ts + tm;
     }
     for (rank, &i) in order.iter().enumerate() {
-        let q = t[((rank as f64 + 0.5) / len as f64 * tl as f64) as usize % tl];
-        f.d[i] = (1.0 - amount) * f.d[i] + amount * q;
+        f.d[i] = (1.0 - amount) * f.d[i] + amount * pick(&t, rank);
     }
 }
 
@@ -490,16 +511,13 @@ fn hist_match(f: &mut Field, target: &Field, amount: f32, keep_std: bool) {
 /// harder, which also flattens wide growth rings), blurred below the fibre scale. Mean removed,
 /// source pixels, not periodic.
 fn band_source(photo: &Photo, q: &Params, period_src: f32) -> Vec<Field> {
-    let (_, _, full, x0, y0) = crate::pipeline::crop_geom(photo.w, photo.h, q);
-    let lum: Vec<f32> = (0..full * full).into_par_iter().map(|i| {
-        let p = photo.rgb[(y0 + i / full) * photo.w + x0 + i % full];
-        (p[0] * LUMA[0] + p[1] * LUMA[1] + p[2] * LUMA[2]).max(1e-5)
-    }).collect();
+    let (_, _, full, src) = crate::pipeline::crop_pixels(photo, q);
+    let lum: Vec<f32> = src.par_iter().map(|p| (p[0] * LUMA[0] + p[1] * LUMA[1] + p[2] * LUMA[2]).max(1e-5)).collect();
     let chans: Vec<Field> = (0..4).map(|c| Field::from_vec(full, full, (0..full * full).into_par_iter().map(|i| {
         if c == 0 {
             lum[i].ln()
         } else {
-            photo.rgb[(y0 + i / full) * photo.w + x0 + i % full][c - 1] / lum[i]
+            src[i][c - 1] / lum[i]
         }
     }).collect())).collect();
     chans.into_iter().map(|f| {
@@ -742,6 +760,11 @@ fn grooves(n: usize, period: f32, seed: u64) -> Field {
 /// Peaks of a woven lattice in a periodic field's spectrum, in cycles per pixel (half plane;
 /// mirrors are implied). Empty when nothing stands clearly above the continuum.
 fn lattice_peaks(f: &Field) -> Vec<(f32, f32)> {
+    lattice_peaks_power(f).into_iter().map(|p| (p.0, p.1)).collect()
+}
+
+/// `lattice_peaks` with each peak's power: (fx, fy, power), strongest above the continuum first.
+fn lattice_peaks_power(f: &Field) -> Vec<(f32, f32, f32)> {
     let n = f.w;
     let sp = dsp::fft2(f);
     let pow: Vec<f32> = sp.par_iter().map(|c| c.norm_sqr()).collect();
@@ -762,7 +785,7 @@ fn lattice_peaks(f: &Field) -> Vec<(f32, f32)> {
         let k = r.len() / 2;
         *r.select_nth_unstable_by(k, |a, b| a.total_cmp(b)).1
     }).collect();
-    let mut peaks: Vec<(f32, f32, f32)> = vec![];
+    let mut peaks: Vec<(f32, f32, f32, f32)> = vec![];
     for y in 0..n {
         for x in 0..n {
             let (fx, fy) = (dsp::freq(x, n), dsp::freq(y, n));
@@ -777,13 +800,32 @@ fn lattice_peaks(f: &Field) -> Vec<(f32, f32)> {
             let (xi, yi) = (x as isize, y as isize);
             let is_max = (-2..=2).all(|dy| (-2..=2).all(|dx| (dx == 0 && dy == 0) || at(xi + dx, yi + dy) <= v));
             if is_max {
-                peaks.push((ratio, fx, fy));
+                peaks.push((ratio, fx, fy, v));
             }
         }
     }
     peaks.sort_by(|a, b| b.0.total_cmp(&a.0));
     peaks.truncate(48);
-    peaks.into_iter().map(|p| (p.1, p.2)).collect()
+    peaks.into_iter().map(|p| (p.1, p.2, p.3)).collect()
+}
+
+/// How far a woven or gridded field's lattice is turned from the pixel axes: (degrees in
+/// -45..45, positive = clockwise on screen, confidence 0..1). Taken from the strongest lattice
+/// peak with a thread spacing of 5-50 px: finer peaks are mostly the camera's sharpening and
+/// compression, which sit on the photo's pixel grid, and diagonal twill lines would pull an
+/// average off. Confidence = share of the band's peaks that agree with it (mod 90°).
+pub fn grid_offset(f: &Field) -> Option<(f32, f32)> {
+    let block = |v: f32| (v * 8.0 - (v * 8.0).round()).abs() < 0.02;
+    let band: Vec<(f32, f32, f32)> = lattice_peaks_power(f).into_iter()
+        .filter(|&(x, y, _)| { let r = x.hypot(y); r > 0.02 && r < 0.2 && !(block(x) && block(y)) })
+        .collect();
+    let wrap = |d: f32| (d + 45.0).rem_euclid(90.0) - 45.0;
+    let &(x, y, _) = band.iter().max_by(|a, b| a.2.total_cmp(&b.2))?;
+    let off = wrap(y.atan2(x).to_degrees());
+    let amp = |p: &(f32, f32, f32)| p.2.sqrt();
+    let total: f32 = band.iter().map(amp).sum();
+    let agree: f32 = band.iter().filter(|p| wrap(p.1.atan2(p.0).to_degrees() - off).abs() < 2.0).map(amp).sum();
+    Some((off, agree / total.max(1e-20)))
 }
 
 /// Snap lattice peaks (cycles/px) to integer bins of an n-point output, keeping harmonics
@@ -993,7 +1035,7 @@ pub fn procedural(photo: &Photo, q: &Params, a: &StageA, b: &StageB, mm_per_src_
                 }
                 let ic = wrapi(cy) * n + wrapi(cx);
                 let ph = sp_spec[ic].arg();
-                coherent.push((ic, dsp::C::from_polar(e.sqrt() * n as f32, ph)));
+                coherent.push((ic, dsp::C::from_polar(e.sqrt() * n as f32 * sp.tune.weave.max(0.0), ph)));
             }
         }
         for &(ic, _) in &coherent {
@@ -1005,6 +1047,18 @@ pub fn procedural(photo: &Photo, q: &Params, a: &StageA, b: &StageB, mm_per_src_
             }
         }
         sp_spec.par_iter_mut().zip(nspec.par_iter()).for_each(|(a, b)| *a *= *b);
+        if sp.structure == Structure::Weave && (sp.tune.mottling - 1.0).abs() > 1e-4 {
+            // blotches: the random part coarser than about three threads
+            let fc2 = (1.0 / (3.0 * period.max(2.0))).powi(2);
+            let k = 1.0 - sp.tune.mottling.max(0.0);
+            sp_spec.par_chunks_mut(n).enumerate().for_each(|(y, row)| {
+                let fy = dsp::freq(y, n);
+                for (x, c) in row.iter_mut().enumerate() {
+                    let fx = dsp::freq(x, n);
+                    *c *= 1.0 - k * (-(fx * fx + fy * fy) / fc2).exp();
+                }
+            });
+        }
         for (ic, v) in coherent {
             sp_spec[ic] = v;
         }
@@ -1042,14 +1096,15 @@ pub fn procedural(photo: &Photo, q: &Params, a: &StageA, b: &StageB, mm_per_src_
     // colour follows the tone
     if matches!(sp.structure, Structure::Cells | Structure::Flecks) && hist > 0.0 {
         let old = out[1].clone();
-        hist_match(&mut out[1], &resampled[1], hist, false);
+        let tails = if sp.structure == Structure::Flecks { sp.tune.flecks } else { 1.0 };
+        hist_match(&mut out[1], &resampled[1], hist, false, tails);
         follow(&mut out, &old, &resampled, 1, 2..5);
     }
 
     // restore the height distribution (random phases make it Gaussian)
     if hist > 0.0 {
         let mut h = std::mem::replace(&mut out[0], Field::new(1, 1));
-        hist_match(&mut h, &resampled[0], hist, false);
+        hist_match(&mut h, &resampled[0], hist, false, 1.0);
         out[0] = h;
     }
 
@@ -1072,7 +1127,7 @@ pub fn procedural(photo: &Photo, q: &Params, a: &StageA, b: &StageB, mm_per_src_
     // lighter ground) at the amplitude it has after lengthening
     if sp.structure == Structure::Grain && hist > 0.0 {
         let mut t = std::mem::replace(&mut out[1], Field::new(1, 1));
-        hist_match(&mut t, &resampled[1], hist, true);
+        hist_match(&mut t, &resampled[1], hist, true, 1.0);
         out[1] = t;
     }
     // wood: growth-ring bands on tone and colour
@@ -1131,6 +1186,24 @@ mod procedural_tests {
         let ix = p98((0..n - 1).map(|x| col(x, x + 1)).collect());
         let iy = p98((0..n - 1).map(|y| row(y, y + 1)).collect());
         (col(n - 1, 0) / ix, row(n - 1, 0) / iy)
+    }
+
+    #[test]
+    fn grid_offset_finds_a_turned_weave() {
+        // a two-way lattice turned by 7 degrees (periodic: each direction is snapped to whole cycles)
+        let n = 256;
+        let a = 7f32.to_radians();
+        let k = 24.0; // cycles across the field
+        let (kx, ky) = ((k * a.cos()).round(), (k * a.sin()).round());
+        let want = ky.atan2(kx).to_degrees();
+        let tp = 2.0 * std::f32::consts::PI;
+        let f = Field::from_vec(n, n, (0..n * n).map(|i| {
+            let (x, y) = ((i % n) as f32 / n as f32, (i / n) as f32 / n as f32);
+            (tp * (kx * x + ky * y)).cos() + (tp * (-ky * x + kx * y)).cos()
+        }).collect());
+        let (off, conf) = grid_offset(&f).expect("lattice found");
+        assert!((off - want).abs() < 0.5, "offset {off:.2} vs {want:.2}");
+        assert!(conf > 0.8, "confidence {conf:.2}");
     }
 
     #[test]

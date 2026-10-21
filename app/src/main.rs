@@ -10,6 +10,8 @@ mod material;
 mod photometric;
 mod pipeline;
 mod preview;
+mod theme;
+mod widgets;
 mod synth;
 mod worker;
 

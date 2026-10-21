@@ -826,6 +826,7 @@ pub fn stage_a(photo: &Photo, st: &Stack, p: &Params) -> StageA {
     StageA {
         t, g, chroma, period, phi, aniso, side: 1.0, crop_px: full,
         ps: Some(Solve { p: ps, q: qs, resid, g_shots, lights, detected, sure, residual, rejected }),
+        grid: None,
     }
 }
 

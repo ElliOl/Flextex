@@ -32,6 +32,8 @@ pub struct Params {
     pub crop_x: usize,
     pub crop_y: usize,
     pub crop: usize,
+    /// crop rotation about its centre, degrees (image coords, y down: positive = clockwise on screen)
+    pub crop_angle: f32,
     pub overlap: f32,
     // surface (stage B)
     pub sfs_mix: f32,
@@ -94,7 +96,7 @@ pub enum ScaleMode {
 impl Params {
     pub fn new() -> Self {
         Params {
-            crop_x: 0, crop_y: 0, crop: 1280, overlap: 0.18,
+            crop_x: 0, crop_y: 0, crop: 1280, crop_angle: 0.0, overlap: 0.18,
             sfs_mix: 0.8, sfs_reg: 0.25, iso: 0.5, denoise: 1.2, light_override: None, flip_height: false,
             shot_lights: vec![], ps_elev: 45.0,
             tone_from_height: 0.25, photo_color_var: 0.0, rough_peak: 0.52, rough_crevice: 0.72,
@@ -105,7 +107,7 @@ impl Params {
 
     pub fn key_a(&self) -> (usize, usize, usize, u32, u64) {
         // light settings only matter for multi-light stacks, but folding them in is harmless
-        let mut lk = self.ps_elev.to_bits() as u64;
+        let mut lk = (self.ps_elev.to_bits() as u64) ^ ((self.crop_angle.to_bits() as u64) << 32);
         for l in &self.shot_lights {
             let v = l.map(|[a, e]| ((a.to_bits() as u64) << 32) | e.to_bits() as u64).unwrap_or(u64::MAX);
             lk = lk.rotate_left(17) ^ v.wrapping_mul(0x9E37_79B9_7F4A_7C15);
@@ -274,6 +276,9 @@ pub struct StageA {
     pub crop_px: usize, // source pixels incl. overlap
     /// multi-light capture: photometric-stereo solve for this crop (None = single photo)
     pub ps: Option<crate::photometric::Solve>,
+    /// a woven / gridded texture: how far its lattice is turned from the crop's axes
+    /// (degrees, -45..45, same sense as `crop_angle`) and how sure that is (0..1)
+    pub grid: Option<(f32, f32)>,
 }
 
 /// Variance-preserving overlap blend: (t+ov)^2 zero-mean field -> t^2 periodic.
@@ -352,13 +357,56 @@ pub(crate) fn light_axis(spec_pow: &[f32], n: usize) -> (f32, f32) {
     ((0.5 * zi.atan2(zr)) as f32, ((zr.hypot(zi)) / tot.max(1e-30)) as f32)
 }
 
-/// Crop geometry for stage A: (tile t, overlap ov, full = t + ov, x0, y0).
+/// Crop geometry for stage A: (tile t, overlap ov, full = t + ov, x0, y0). (x0, y0) is the
+/// top-left of the square before it's turned by `crop_angle` about its centre; a turned square
+/// is kept inside the photo.
 pub fn crop_geom(w: usize, h: usize, p: &Params) -> (usize, usize, usize, usize, usize) {
-    let t = p.crop.min(w.min(h) * 5 / 6).max(128);
+    let a = p.crop_angle.to_radians();
+    let k = a.cos().abs() + a.sin().abs(); // bounding box of the turned square, per unit side
+    let short = w.min(h);
+    let t = p.crop.min(short * 5 / 6).max(128);
     let ov = ((t as f32 * p.overlap) as usize).max(8);
-    let full = (t + ov).min(w.min(h));
+    let full = (t + ov).min((short as f32 / k) as usize);
     let t = full - ov;
-    (t, ov, full, p.crop_x.min(w - full), p.crop_y.min(h - full))
+    if p.crop_angle == 0.0 {
+        return (t, ov, full, p.crop_x.min(w - full), p.crop_y.min(h - full));
+    }
+    let (half, he) = (full as f32 / 2.0, full as f32 * k / 2.0);
+    let cx = (p.crop_x as f32 + half).clamp(he, w as f32 - he);
+    let cy = (p.crop_y as f32 + half).clamp(he, h as f32 - he);
+    (t, ov, full, (cx - half).round().max(0.0) as usize, (cy - half).round().max(0.0) as usize)
+}
+
+/// The crop's pixels (linear rgb, full x full), turned by `crop_angle`: (t, ov, full, pixels).
+pub fn crop_pixels(photo: &Photo, p: &Params) -> (usize, usize, usize, Vec<[f32; 3]>) {
+    let (t, ov, full, x0, y0) = crop_geom(photo.w, photo.h, p);
+    let mut src = vec![[0f32; 3]; full * full];
+    if p.crop_angle == 0.0 {
+        src.par_chunks_mut(full).enumerate().for_each(|(y, row)| {
+            row.copy_from_slice(&photo.rgb[(y0 + y) * photo.w + x0..(y0 + y) * photo.w + x0 + full]);
+        });
+        return (t, ov, full, src);
+    }
+    let a = p.crop_angle.to_radians();
+    let (c, s) = (a.cos(), a.sin());
+    let half = full as f32 / 2.0;
+    let (cx, cy) = (x0 as f32 + half, y0 as f32 + half);
+    let (wmax, hmax) = (photo.w as f32 - 1.001, photo.h as f32 - 1.001);
+    src.par_chunks_mut(full).enumerate().for_each(|(y, row)| {
+        let v = y as f32 + 0.5 - half;
+        for (x, out) in row.iter_mut().enumerate() {
+            let u = x as f32 + 0.5 - half;
+            // crop x runs along (cos, sin) in the photo, crop y along (-sin, cos); bilinear sample
+            let px = (cx + c * u - s * v - 0.5).clamp(0.0, wmax);
+            let py = (cy + s * u + c * v - 0.5).clamp(0.0, hmax);
+            let (ix, iy) = (px as usize, py as usize);
+            let (fx, fy) = (px - ix as f32, py - iy as f32);
+            let at = |xx: usize, yy: usize| photo.rgb[yy * photo.w + xx];
+            let (p00, p10, p01, p11) = (at(ix, iy), at(ix + 1, iy), at(ix, iy + 1), at(ix + 1, iy + 1));
+            *out = [0, 1, 2].map(|k| (1.0 - fy) * ((1.0 - fx) * p00[k] + fx * p10[k]) + fy * ((1.0 - fx) * p01[k] + fx * p11[k]));
+        }
+    });
+    (t, ov, full, src)
 }
 
 /// Per-channel chroma ratio (rgb / luminance) of a full x full crop, lightly blurred, made seamless (t x t).
@@ -377,12 +425,7 @@ pub(crate) fn chroma_fields(src: &[[f32; 3]], l: &Field, t: usize, ov: usize) ->
 }
 
 pub fn stage_a(photo: &Photo, p: &Params) -> StageA {
-    let (t, ov, full, x0, y0) = crop_geom(photo.w, photo.h, p);
-
-    let mut src = vec![[0f32; 3]; full * full];
-    src.par_chunks_mut(full).enumerate().for_each(|(y, row)| {
-        row.copy_from_slice(&photo.rgb[(y0 + y) * photo.w + x0..(y0 + y) * photo.w + x0 + full]);
-    });
+    let (t, ov, full, src) = crop_pixels(photo, p);
     let l = Field::from_vec(full, full, src.iter().map(|q| (q[0] * LUMA[0] + q[1] * LUMA[1] + q[2] * LUMA[2]).max(1e-5)).collect());
     let illum = dsp::blur_reflect(&l, full as f32 / 10.0);
     let mut g = l.zip(&illum, |a, b| (a / b).ln());
@@ -397,8 +440,10 @@ pub fn stage_a(photo: &Photo, p: &Params) -> StageA {
     let pow: Vec<f32> = s.par_iter().map(|c| c.norm_sqr()).collect();
     let period = grain_period(&pow, t);
     let (phi, aniso) = light_axis(&pow, t);
-    let (side, conf) = light_side(photo, phi);
-    StageA { t, g, chroma, period, phi, aniso, side: if conf > 0.3 { side } else { 0.0 }, crop_px: full, ps: None }
+    // phi is in the crop's frame; the photo's brightness gradient is in the photo's
+    let (side, conf) = light_side(photo, phi + p.crop_angle.to_radians());
+    let grid = crate::synth::grid_offset(&g);
+    StageA { t, g, chroma, period, phi, aniso, side: if conf > 0.3 { side } else { 0.0 }, crop_px: full, ps: None, grid }
 }
 
 // ------------------------------------------------------------------ stage B
@@ -434,8 +479,8 @@ pub fn stage_b(a: &StageA, p: &Params) -> StageB {
     // light: either detected axis + side, or user override (direction light comes FROM)
     let (phi, sign) = match p.light_override {
         Some(deg) => {
-            // light from direction d  <=>  g = dh/dl with l = -d
-            let d = deg.to_radians();
+            // light from direction d  <=>  g = dh/dl with l = -d; the override is in photo coords
+            let d = (deg - p.crop_angle).to_radians();
             (d + PI, 1.0)
         }
         None => (a.phi, if a.side != 0.0 { -a.side } else { 0.0 }),
@@ -569,7 +614,7 @@ pub fn stage_b(a: &StageA, p: &Params) -> StageB {
 
     // light comes from -l (if sign>0) in image coords
     let from = if sign > 0.0 { phi + PI } else { phi };
-    StageB { h, resid, light_from_deg: from.to_degrees().rem_euclid(360.0), match_corr, h_std_px: None }
+    StageB { h, resid, light_from_deg: (from.to_degrees() + p.crop_angle).rem_euclid(360.0), match_corr, h_std_px: None }
 }
 
 pub(crate) fn directional_derivative(h: &Field, phi: f32) -> Field {

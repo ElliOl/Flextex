@@ -36,9 +36,10 @@ pub struct Info {
     pub rms_tilt_deg: f32,
     pub ms: u128,
     pub ps: Option<PsInfo>,
-    /// real size of one photo pixel, and of one pixel of the map being shown (for the detail readout)
+    /// real size of one photo pixel (for the export detail hint)
     pub mm_per_src_px: f32,
-    pub mm_per_map_px: f32,
+    /// lattice turn from the crop's axes (degrees, same sense as `crop_angle`) and confidence
+    pub grid: Option<(f32, f32)>,
 }
 
 /// Photometric-stereo result summary (multi-light capture).
@@ -101,7 +102,7 @@ struct State {
     synth_cache: Option<(SynthKey, Arc<Fields>)>,
 }
 
-type SynthKey = (((usize, usize, usize, u32, u64), [u32; 6]), u32, u32, bool, usize, u32, u8, u32, u8, [u32; 4]);
+type SynthKey = (((usize, usize, usize, u32, u64), [u32; 6]), u32, u32, bool, usize, u32, u8, u32, u8, [u32; 7]);
 
 /// Preview resolution for a large texture: about 0.12 mm per pixel, never finer than the photo.
 pub fn unique_preview_res(coverage_mm: f32, mm_per_src_px: f32) -> usize {
@@ -201,10 +202,10 @@ pub fn ps_info(a: &StageA, b: &StageB, tile_mm: f32) -> Option<PsInfo> {
 
 fn info_for(a: &StageA, b: &StageB, m: &Maps, ms: u128, mm_per_src_px: f32) -> Info {
     Info {
-        mm_per_src_px, mm_per_map_px: m.tile_mm / m.n as f32,
+        mm_per_src_px,
         t: a.t, crop_px: a.crop_px, period_px: a.period, light_from_deg: b.light_from_deg,
         detected_light_known: a.side != 0.0, aniso: a.aniso, match_corr: b.match_corr,
-        tile_mm: m.tile_mm, rms_tilt_deg: m.rms_tilt_deg, ms, ps: ps_info(a, b, m.tile_mm),
+        tile_mm: m.tile_mm, rms_tilt_deg: m.rms_tilt_deg, ms, ps: ps_info(a, b, m.tile_mm), grid: a.grid,
     }
 }
 

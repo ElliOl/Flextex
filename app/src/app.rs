@@ -1,5 +1,6 @@
 use crate::export::Options;
 use crate::icons;
+use crate::widgets;
 use crate::material::{self, Kind, Props};
 use crate::pipeline::{Maps, Params, RepeatMode, ScaleMode};
 use crate::preview::{Floor, Lighting, Shape, View};
@@ -77,6 +78,8 @@ pub struct App {
     pending_multi: Vec<PathBuf>,
     /// measured relief depth has been applied for the current stack
     ps_depth_applied: bool,
+    /// the weave/grid angle has been checked (and the crop straightened) for the current photo
+    grid_checked: bool,
     /// type whose defaults the settings were last loaded from (differs from `kind` until Reset)
     kind_applied: Kind,
     hsl_mode: usize, // 0 hue, 1 saturation, 2 luminance (Colour adjust panel)
@@ -103,6 +106,14 @@ pub struct App {
     panel_tab: Tab,
     /// next click on the photo sets the white point
     picking_wb: bool,
+    /// export resolution was last set for a large (synthesized) texture
+    res_synth: bool,
+    /// the scale has been turned into a crop width for the current photo
+    scale_seeded: bool,
+    /// crop width the crop-width scale (`crop_mm`) refers to, in photo px (0 = not yet known)
+    scale_full: usize,
+    /// the crop rotation is being adjusted: draw alignment guides in the crop
+    rot_active: bool,
     /// hex colour field while it's being typed
     hex_buf: String,
 }
@@ -141,6 +152,7 @@ struct AutoTest {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         install_fonts(&cc.egui_ctx);
+        crate::theme::install(&cc.egui_ctx);
         let mut p = Params::new();
         let mut m = Props::default();
         material::apply_kind(Kind::Leather, &mut p, &mut m);
@@ -151,12 +163,12 @@ impl App {
             preview_tex: None, map_texs: vec![], map_texs_dirty: false, tab: Tab::Preview, setup_open: false,
             processing: false, dragging_light: false,
             status: "Open a close-up photo of a material to begin.".into(),
-            name: "material".into(), res: 2048, opt_png: true, opt_u3m: true, opt_glb: true, opt_mtlx: true,
+            name: "material".into(), res: 4096, opt_png: true, opt_u3m: true, opt_glb: true, opt_mtlx: true,
             opt_disp: false, exporting: false, last_export: None, pending_path: None, autotest: None,
-            shots: vec![], pending_multi: vec![], ps_depth_applied: false, kind_applied: Kind::Leather, hsl_mode: 1, focus_grade: false, focus_repeat: false, focus_advanced: false, flat_tex: None, flat_view: None, flat_sw_w: 0.0, flat_dirty: false, flat_edges: true,
+            shots: vec![], pending_multi: vec![], ps_depth_applied: false, grid_checked: false, kind_applied: Kind::Leather, hsl_mode: 1, focus_grade: false, focus_repeat: false, focus_advanced: false, flat_tex: None, flat_view: None, flat_sw_w: 0.0, flat_dirty: false, flat_edges: true,
             last_render_req: std::time::Instant::now(), last_render_recv: std::time::Instant::now(),
             history: vec![], hist_idx: 0, guess: None, kind_user_set: false,
-            panel_tab: Tab::Preview, picking_wb: false, hex_buf: String::new(),
+            panel_tab: Tab::Preview, picking_wb: false, res_synth: false, scale_seeded: false, scale_full: 0, rot_active: false, hex_buf: String::new(),
         }
     }
 
@@ -414,7 +426,11 @@ impl App {
                 self.flat_dirty = true;
                 self.request_process();
             }
-            2 => shot("s2_procedural_fit.png"),
+            2 => {
+                shot("s2_procedural_fit.png");
+                let _ = std::fs::write(out.join("grid_check.txt"), format!("crop angle {:.2}, grid now {:?}, status {}\n",
+                    self.p.crop_angle, self.info.grid, self.status));
+            }
             3 => self.flat_view = Some((6.0, Vec2::ZERO)),
             4 => shot("s3_procedural_6x6.png"),
             5 => {
@@ -431,15 +447,23 @@ impl App {
             // the structure's strengths: everything off, then everything pushed
             9 => {
                 self.tab = Tab::Photo;
-                self.p.proc_tune = crate::synth::ProcTune { grain_lines: 0.0, rings: 0.0, waviness: 0.0, cells: 0.0 };
+                self.p.proc_tune = crate::synth::ProcTune { grain_lines: 0.0, rings: 0.0, waviness: 0.0, cells: 0.0, weave: 0.0, mottling: 0.0, flecks: 0.25 };
                 self.request_process();
             }
-            10 => shot("s6_tune_off.png"),
-            11 => {
-                self.p.proc_tune = crate::synth::ProcTune { grain_lines: 0.95, rings: 2.0, waviness: 3.0, cells: 0.95 };
+            10 => {
+                // a turned crop with its alignment guides
+                self.p.crop_angle = 6.0;
+                self.rot_active = true;
                 self.request_process();
             }
-            12 => shot("s7_tune_high.png"),
+            11 => shot("s6_tune_off.png"),
+            12 => {
+                self.rot_active = false;
+                self.p.crop_angle = 0.0;
+                self.p.proc_tune = crate::synth::ProcTune { grain_lines: 0.95, rings: 2.0, waviness: 3.0, cells: 0.95, weave: 3.0, mottling: 2.0, flecks: 3.0 };
+                self.request_process();
+            }
+            13 => shot("s7_tune_high.png"),
             _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         }
     }
@@ -489,6 +513,7 @@ impl App {
         self.m = s.m;
         self.view = s.view;
         self.view.size = size;
+        self.scale_full = 0; // the restored crop width goes with the restored crop
         self.request_process();
     }
 
@@ -627,6 +652,10 @@ impl App {
                     }).collect();
                     self.p.shot_lights = vec![None; self.shots.len()];
                     self.ps_depth_applied = false;
+                    self.grid_checked = false;
+                    self.scale_seeded = false;
+                    self.scale_full = 0;
+                    self.p.crop_angle = 0.0;
                     self.p.crop_x = crop.0;
                     self.p.crop_y = crop.1;
                     self.p.crop = self.p.crop.min(w.min(h) * 5 / 6);
@@ -652,6 +681,30 @@ impl App {
                             self.ps_depth_applied = true;
                             self.m.depth_mm = ps.measured_depth_mm.clamp(0.005, 5.0);
                             self.request_process();
+                        }
+                    }
+                    // the type's grain size gave the first scale: hand it over as the crop's real width,
+                    // the number that can be measured (same size, so nothing to reprocess)
+                    if !self.scale_seeded {
+                        self.scale_seeded = true;
+                        let i = &self.info;
+                        if self.p.scale_mode == ScaleMode::GrainSize && i.t > 0 && i.tile_mm > 0.0 {
+                            self.p.crop_mm = i.tile_mm * i.crop_px as f32 / i.t as f32;
+                            self.p.scale_mode = ScaleMode::CropWidth;
+                            if self.history.len() == 1 {
+                                self.reset_history();
+                            }
+                        }
+                    }
+                    // a woven fabric: turn the crop onto the weave once per photo (undo turns it back)
+                    if !self.grid_checked {
+                        self.grid_checked = true;
+                        if let Some((off, conf)) = self.info.grid {
+                            if self.kind == Kind::Fabric && self.shots.is_empty() && conf >= 0.6 && off.abs() > 0.3 {
+                                self.p.crop_angle = ((self.p.crop_angle + off) * 10.0).round() / 10.0;
+                                self.status = format!("Turned the crop {off:+.1}° to line up with the weave");
+                                self.request_process();
+                            }
                         }
                     }
                     self.request_render();
@@ -770,15 +823,6 @@ fn map_textures(ctx: &egui::Context, m: &Maps, props: &Props) -> Vec<(&'static s
     ]
 }
 
-/// Slider row helper: returns true when changed.
-fn slider(ui: &mut egui::Ui, label: &str, v: &mut f32, range: std::ops::RangeInclusive<f32>, tip: &str) -> bool {
-    ui.horizontal(|ui| {
-        let r = ui.add(egui::Slider::new(v, range).text(label));
-        if !tip.is_empty() { r.clone().on_hover_text(tip); }
-        r.changed()
-    }).inner
-}
-
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -797,83 +841,192 @@ impl eframe::App for App {
         let mut process = false;
         let mut render = false;
 
-        egui::Panel::top("top").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("Flextex");
-                ui.separator();
-                if ui.button(format!("{}  Open photo…", icons::FOLDER_OPEN)).clicked() {
-                    self.open_dialog();
-                }
-                if ui.button(format!("{}  Open multiple photos…", icons::IMAGES))
-                    .on_hover_text("Multi-light capture: 3–6 photos of the same spot from a tripod, with the light moved to a different side for each shot. Measures true normals and colour (photometric stereo).")
-                    .clicked()
-                {
-                    self.open_multi_dialog();
-                }
-                let cmd = if cfg!(target_os = "macos") { "Cmd+" } else { "Ctrl+" };
-                if ui.add_enabled(self.can_undo(), egui::Button::new(format!("{}  Undo", icons::UNDO_2))).on_hover_text(format!("{cmd}Z")).clicked() {
-                    self.undo();
-                }
-                if ui.add_enabled(self.can_redo(), egui::Button::new(format!("{}  Redo", icons::REDO_2)))
-                    .on_hover_text(if cfg!(target_os = "macos") { "Shift+Cmd+Z" } else { "Ctrl+Y / Ctrl+Shift+Z" }).clicked() {
-                    self.redo();
-                }
-                if !self.shots.is_empty() {
-                    ui.label(format!("{} photos", self.shots.len()));
-                    if let Some(ps) = &self.info.ps {
-                        ps_badge(ui, ps);
-                    }
-                } else if let Some(ph) = &self.photo {
-                    ui.label(ph.path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default());
-                }
-                ui.separator();
-                if self.processing || self.exporting {
-                    ui.spinner();
-                }
-                ui.label(&self.status);
-            });
-        });
-
-        egui::Panel::left("controls").resizable(true).default_size(360.0).show(ui, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                let (p, r) = self.controls(ui);
+        // a floating tool island along the top, settings down the left, the view in the middle
+        // the top strip only makes room: the island floats centred over it, sized to its tools
+        egui::Panel::top("top").show_separator_line(false).exact_size(54.0)
+            .frame(egui::Frame::side_top_panel(ui.style()))
+            .show(ui, |_| {});
+        self.info_islands(&ctx);
+        egui::Area::new(egui::Id::unique("tool_island")).anchor(egui::Align2::CENTER_TOP, [0.0, 8.0]).order(egui::Order::Foreground)
+            .show(&ctx, |ui| {
+                let (p, r) = self.tool_island(ui, &ctx);
                 process |= p;
                 render |= r;
             });
-        });
 
-        egui::CentralPanel::default().show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut self.tab, Tab::Preview, "Preview");
-                ui.selectable_value(&mut self.tab, Tab::Photo, "Photo & crop");
-                if ui.selectable_value(&mut self.tab, Tab::Maps, "Maps").clicked() {
-                    self.map_texs_dirty = true;
-                }
-            });
-            ui.separator();
-            match self.tab {
-                Tab::Preview => {
-                    let (p, r) = self.preview_ui(ui);
+        egui::Panel::left("controls").resizable(true).default_size(360.0)
+            .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin { left: 12, right: 10, top: 4, bottom: 12 }))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    let (p, r) = self.controls(ui);
                     process |= p;
                     render |= r;
+                });
+            });
+
+        egui::CentralPanel::default()
+            .frame(egui::Frame::central_panel(ui.style()).inner_margin(egui::Margin { left: 10, right: 12, top: 4, bottom: 12 }))
+            .show(ui, |ui| {
+                match self.tab {
+                    Tab::Preview => {
+                        let (p, r) = self.preview_ui(ui);
+                        process |= p;
+                        render |= r;
+                    }
+                    Tab::Photo => {
+                        process |= self.photo_ui(ui);
+                    }
+                    Tab::Maps => self.maps_ui(ui),
                 }
-                Tab::Photo => {
-                    process |= self.photo_ui(ui);
-                }
-                Tab::Maps => self.maps_ui(ui),
-            }
-        });
+            });
 
         if self.setup_open {
             process |= self.setup_window(&ctx);
         }
 
+        // a crop width is a real width: when the square changes size (resize, seam blend,
+        // rotation fit), keep the mm per photo pixel
+        if let Some(ph) = &self.photo {
+            let full = crate::pipeline::crop_geom(ph.w, ph.h, &self.p).2;
+            if self.scale_full != 0 && full != self.scale_full && self.p.scale_mode == ScaleMode::CropWidth {
+                self.p.crop_mm *= full as f32 / self.scale_full as f32;
+                process = true;
+            }
+            self.scale_full = full;
+        }
         if process {
             self.request_process();
         } else if render {
             self.request_render();
         }
         self.commit_history(&ctx);
+    }
+}
+
+impl App {
+    /// The tool island: file, history, views, the current view's tools, theme. Icon tools in
+    /// groups; tools with options open a labelled menu. Returns (reprocess, re-render).
+    fn tool_island(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) -> (bool, bool) {
+        let mut rr = false;
+        widgets::island(ui, |ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            if widgets::tool(ui, icons::FOLDER_OPEN, false, true, "Open photo… (or drop one on the window)").clicked() {
+                self.open_dialog();
+            }
+            if widgets::tool(ui, icons::IMAGES, false, true,
+                "Open a multi-light capture: 3–6 photos of the same spot from a tripod, the light moved to a different side for each. Measures true normals and colour.").clicked() {
+                self.open_multi_dialog();
+            }
+            widgets::divider(ui);
+            let cmd = if cfg!(target_os = "macos") { "Cmd+" } else { "Ctrl+" };
+            if widgets::tool(ui, icons::UNDO_2, false, self.can_undo(), &format!("Undo ({cmd}Z)")).clicked() {
+                self.undo();
+            }
+            if widgets::tool(ui, icons::REDO_2, false, self.can_redo(),
+                if cfg!(target_os = "macos") { "Redo (Shift+Cmd+Z)" } else { "Redo (Ctrl+Y)" }).clicked() {
+                self.redo();
+            }
+            widgets::divider(ui);
+            for (tab, icon, tip) in [(Tab::Preview, icons::ORBIT, "Preview"), (Tab::Photo, icons::IMAGE, "Photo & crop"), (Tab::Maps, icons::LAYOUT_GRID, "Maps")] {
+                if widgets::tool(ui, icon, self.tab == tab, true, tip).clicked() && self.tab != tab {
+                    self.tab = tab;
+                    self.map_texs_dirty |= tab == Tab::Maps;
+                }
+            }
+            // the current view's own tools
+            match self.tab {
+                Tab::Preview => {
+                    widgets::divider(ui);
+                    for (shape, icon, tip) in [(Shape::Sphere, icons::CIRCLE, "Ball"), (Shape::Cube, icons::BOX, "Cube")] {
+                        if widgets::tool(ui, icon, self.view.shape == shape, true, tip).clicked() {
+                            self.view.shape = shape;
+                            rr = true;
+                        }
+                    }
+                    widgets::tool_menu(ui, icons::SCALING, false, "Object size (preview only)", |ui| {
+                        widgets::menu_title(ui, if self.view.shape == Shape::Sphere { "Ball diameter" } else { "Cube edge" });
+                        rr |= ui.add(egui::Slider::new(&mut self.view.object_mm, 5.0..=1000.0).logarithmic(true).max_decimals(0).text("mm")).changed();
+                    });
+                    widgets::divider(ui);
+                    widgets::tool_menu(ui, icons::SUN_MEDIUM, false, "Lighting. Drag on the preview to move the key light; past the faint ring puts it behind the object.", |ui| {
+                        widgets::menu_title(ui, "Lighting");
+                        for l in Lighting::ALL {
+                            if widgets::menu_item(ui, "", l.label(), self.view.lighting == l) {
+                                self.view.lighting = l;
+                                rr = true;
+                            }
+                        }
+                        ui.add_space(6.0);
+                        widgets::menu_title(ui, "Levels");
+                        rr |= ui.add(egui::Slider::new(&mut self.view.exposure, 0.2..=4.0).logarithmic(true).text("Exposure")).changed();
+                        rr |= ui.add(egui::Slider::new(&mut self.view.light_intensity, 0.1..=4.0).logarithmic(true).text("Lights")).changed();
+                        rr |= ui.add(egui::Slider::new(&mut self.view.env_intensity, 0.0..=4.0).text("Environment")).changed();
+                    });
+                    widgets::tool_menu(ui, icons::SQUARE, false, "Floor", |ui| {
+                        widgets::menu_title(ui, "Floor");
+                        for f in Floor::ALL {
+                            if widgets::menu_item(ui, "", f.label(), self.view.floor == f) {
+                                self.view.floor = f;
+                                rr = true;
+                            }
+                        }
+                    });
+                    rr |= widgets::tool(ui, icons::RULER, self.view.ruler, true, "Ruler").clicked() && { self.view.ruler = !self.view.ruler; true };
+                }
+                Tab::Photo => {
+                    widgets::divider(ui);
+                    if widgets::tool(ui, icons::CROP, false, self.photo.is_some(),
+                        "Auto crop: the sharpest, most evenly lit square. Drag the square to move it, a corner to resize it.").clicked() {
+                        self.worker.send(Req::AutoCrop { full: self.p.full_crop() });
+                    }
+                    if widgets::tool(ui, icons::GRID_2X2, self.flat_edges, true, "Grid lines where the texture repeats, on the tiling preview").clicked() {
+                        self.flat_edges = !self.flat_edges;
+                    }
+                    if self.p.color.is_none() && widgets::tool(ui, icons::PIPETTE, self.picking_wb, true,
+                        "White point: click something on the photo that should be white or grey").clicked() {
+                        self.picking_wb = !self.picking_wb;
+                    }
+                }
+                Tab::Maps => {}
+            }
+            widgets::divider(ui);
+            let pref = ctx.options(|o| o.theme_preference);
+            let icon = match pref { egui::ThemePreference::Light => icons::SUN, egui::ThemePreference::Dark => icons::MOON, _ => icons::MONITOR };
+            widgets::tool_menu(ui, icon, false, "Theme", |ui| {
+                widgets::menu_title(ui, "Theme");
+                for (p, icon, label) in [(egui::ThemePreference::System, icons::MONITOR, "Match the system"), (egui::ThemePreference::Light, icons::SUN, "Light"), (egui::ThemePreference::Dark, icons::MOON, "Dark")] {
+                    if widgets::menu_item(ui, icon, label, pref == p) {
+                        ctx.set_theme(p);
+                    }
+                }
+            });
+        });
+        (false, rr)
+    }
+
+    /// Quiet islands in the top corners: what's open (left), what's happening (right).
+    fn info_islands(&self, ctx: &egui::Context) {
+        egui::Area::new(egui::Id::unique("info_left")).anchor(egui::Align2::LEFT_TOP, [12.0, 14.0]).interactable(false).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Flextex").strong());
+                if !self.shots.is_empty() {
+                    ui.label(egui::RichText::new(format!("{} photos", self.shots.len())).weak());
+                    if let Some(ps) = &self.info.ps {
+                        ps_badge(ui, ps);
+                    }
+                } else if let Some(ph) = &self.photo {
+                    ui.label(egui::RichText::new(ph.path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()).weak());
+                }
+            });
+        });
+        egui::Area::new(egui::Id::unique("info_right")).anchor(egui::Align2::RIGHT_TOP, [-14.0, 14.0]).interactable(false).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                if self.processing || self.exporting {
+                    ui.spinner();
+                }
+                ui.label(egui::RichText::new(&self.status).weak());
+            });
+        });
     }
 }
 
@@ -892,11 +1045,11 @@ impl App {
                 ui.strong("Colour");
                 changed |= self.colour_source_ui(ui);
                 ui.add_space(8.0);
-                ui.strong("How big are the features?");
+                ui.strong("Size");
                 changed |= self.scale_ui(ui);
                 ui.add_space(10.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Done").clicked() {
+                    if widgets::primary(ui, true, "Done").clicked() {
                         close = true;
                     }
                     if self.processing {
@@ -940,7 +1093,7 @@ impl App {
         }
         let (kind, why) = (g.kind, g.why.clone());
         let tip = format!("Guessed from the photo: {why}. Confidence {:.0}%.", g.confidence * 100.0);
-        let col = Color32::from_rgb(150, 190, 230);
+        let col = crate::theme::of(ui).accent(11);
         let mut take = false;
         ui.horizontal(|ui| {
             if kind == self.kind {
@@ -949,7 +1102,7 @@ impl App {
             } else {
                 ui.label(egui::RichText::new(format!("{}  Looks like: {}?", icons::SPARKLES, kind.label())).small().color(col))
                     .on_hover_text(tip.clone());
-                take = ui.small_button("Use it").on_hover_text(tip).clicked();
+                take = widgets::soft(ui, "Use it", &tip).clicked();
             }
         });
         if take {
@@ -987,42 +1140,6 @@ impl App {
     fn preview_ui(&mut self, ui: &mut egui::Ui) -> (bool, bool) {
         let pr = false;
         let mut rr = false;
-        ui.horizontal_wrapped(|ui| {
-            rr |= ui.selectable_value(&mut self.view.shape, Shape::Sphere, "Sphere").changed();
-            rr |= ui.selectable_value(&mut self.view.shape, Shape::Cube, "Cube").changed();
-            ui.separator();
-            let label = if self.view.shape == Shape::Sphere { "Ball Ø (mm)" } else { "Cube edge (mm)" };
-            rr |= ui.add(egui::Slider::new(&mut self.view.object_mm, 5.0..=1000.0).logarithmic(true).text(label))
-                .on_hover_text("Size of the preview object only. Doesn't change the exported material.").changed();
-            ui.separator();
-            // the texture's real size is set under Size / Tiling in the side panel; shown here for reference
-            let mm = if self.p.synthesized() { self.p.coverage_mm } else { self.info.tile_mm };
-            if mm > 0.0 {
-                let what = if self.p.synthesized() { "texture" } else { "tile" };
-                ui.label(egui::RichText::new(format!("{what} {mm:.1} mm")).weak())
-                    .on_hover_text("Real-world size of one texture repeat. Set it under Size (or Tiling & crop for a large texture).");
-            }
-            rr |= ui.checkbox(&mut self.view.ruler, "Ruler").changed();
-        });
-        ui.horizontal_wrapped(|ui| {
-            egui::ComboBox::from_id_salt("lighting").selected_text(self.view.lighting.label()).show_ui(ui, |ui| {
-                for l in Lighting::ALL {
-                    rr |= ui.selectable_value(&mut self.view.lighting, l, l.label()).changed();
-                }
-            }).response.on_hover_text("Drag on the preview to move the key light; past the faint ring puts it behind the object. The rest of the rig follows it.");
-            ui.menu_button("Light levels", |ui| {
-                rr |= ui.add(egui::Slider::new(&mut self.view.light_intensity, 0.1..=4.0).logarithmic(true).text("Lights")).changed();
-                rr |= ui.add(egui::Slider::new(&mut self.view.env_intensity, 0.0..=4.0).text("Environment")).changed();
-            });
-            ui.separator();
-            egui::ComboBox::from_id_salt("floor").selected_text(self.view.floor.label()).show_ui(ui, |ui| {
-                for f in Floor::ALL {
-                    rr |= ui.selectable_value(&mut self.view.floor, f, f.label()).changed();
-                }
-            });
-            ui.separator();
-            rr |= ui.add(egui::Slider::new(&mut self.view.exposure, 0.2..=4.0).logarithmic(true).text("Exposure")).changed();
-        });
         let avail = ui.available_size();
         let side = avail.x.min(avail.y - 24.0).max(200.0);
         let (rect, resp) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
@@ -1042,9 +1159,10 @@ impl App {
                 ui.painter().text(p, egui::Align2::CENTER_TOP, text, egui::FontId::proportional(13.0), col);
             }
         } else {
-            ui.painter().rect_filled(rect, 4.0, Color32::from_gray(40));
+            let pal = crate::theme::of(ui);
+            ui.painter().rect_filled(rect, 4.0, pal.gray(3));
             let msg = if self.photo.is_none() { "Open or drop a photo" } else { "Processing…" };
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, msg, egui::FontId::proportional(18.0), Color32::GRAY);
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, msg, egui::FontId::proportional(18.0), pal.gray(10));
         }
         // drag to place the key light (past the ring = behind the object)
         if let Some(pos) = resp.interact_pointer_pos() {
@@ -1063,7 +1181,7 @@ impl App {
         ui.painter().circle_stroke(rect.center(), rect.width() * 0.25, Stroke::new(1.0, Color32::from_white_alpha(28)));
         let lp = Pos2::new(rect.center().x + self.view.light[0] * rect.width() * 0.25,
                            rect.center().y - self.view.light[1] * rect.height() * 0.25);
-        ui.painter().circle_stroke(lp, 7.0, Stroke::new(2.0, Color32::from_rgb(255, 210, 90)));
+        ui.painter().circle_stroke(lp, 7.0, Stroke::new(2.0, crate::theme::ON_PHOTO));
         (pr, rr)
     }
 
@@ -1076,24 +1194,17 @@ impl App {
         if self.picking_wb && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.picking_wb = false;
         }
-        ui.horizontal(|ui| {
-            if self.picking_wb {
-                ui.strong("Click something on the photo that should be white or grey");
-                if ui.button("Cancel").clicked() {
-                    self.picking_wb = false;
-                }
-                return;
-            }
-            if ui.button("Auto crop")
-                .on_hover_text("Pick the sharpest, most evenly lit square.\nDrag the square to move it, drag a corner to resize it. The arrow shows where the light in the photo comes from.")
-                .clicked()
-            {
-                self.worker.send(Req::AutoCrop { full: self.p.full_crop() });
-            }
-            ui.separator();
-            ui.checkbox(&mut self.flat_edges, format!("{}  Grid lines", icons::GRID_2X2))
-                .on_hover_text("Lines where the texture repeats, on the tiling preview");
-        });
+        if self.picking_wb {
+            ui.vertical_centered(|ui| {
+                widgets::island(ui, |ui| {
+                    ui.label(format!("{}  Click something on the photo that should be white or grey", icons::PIPETTE));
+                    if widgets::ghost(ui, "Cancel", "Esc").clicked() {
+                        self.picking_wb = false;
+                    }
+                });
+            });
+            ui.add_space(6.0);
+        }
         // photo on the left, flat tiling swatch on the right
         let area = ui.available_rect_before_wrap();
         let gap = 18.0;
@@ -1117,32 +1228,52 @@ impl App {
                 pr = true;
             }
         }
-        let full = self.p.full_crop().min(ph.w.min(ph.h));
         if resp.dragged() {
             let d = resp.drag_delta() / s;
+            let full = self.p.full_crop().min(ph.w.min(ph.h));
             self.p.crop_x = (self.p.crop_x as f32 + d.x).clamp(0.0, (ph.w - full) as f32) as usize;
             self.p.crop_y = (self.p.crop_y as f32 + d.y).clamp(0.0, (ph.h - full) as f32) as usize;
         }
+        // draw what will be processed: the square as the pipeline places it (turned about its
+        // centre by the crop angle, kept inside the photo)
+        let (tile, _, full, x0, y0) = crate::pipeline::crop_geom(ph.w, ph.h, &self.p);
         if resp.drag_stopped() {
+            (self.p.crop_x, self.p.crop_y) = (x0, y0);
             pr = true;
         }
-        let r = Rect::from_min_size(
-            rect.min + Vec2::new(self.p.crop_x as f32 * s, self.p.crop_y as f32 * s),
-            Vec2::splat(full as f32 * s),
-        );
-        ui.painter().rect_stroke(r, 0.0, Stroke::new(2.0, Color32::from_rgb(255, 210, 90)), egui::StrokeKind::Middle);
-        let inner = Rect::from_min_size(r.min, Vec2::splat(self.p.crop as f32 * s));
-        ui.painter().rect_stroke(inner, 0.0, Stroke::new(1.0, Color32::from_rgba_unmultiplied(255, 210, 90, 120)), egui::StrokeKind::Middle);
-        // corner handles: drag to resize the square, the opposite corner stays put
+        let ang = self.p.crop_angle.to_radians();
+        let (ca, sa) = (ang.cos(), ang.sin());
+        let half = full as f32 / 2.0;
+        let (cx, cy) = (x0 as f32 + half, y0 as f32 + half);
+        // crop-frame offset (u, v) from the centre -> screen
+        let scr = |u: f32, v: f32| rect.min + Vec2::new((cx + ca * u - sa * v) * s, (cy + sa * u + ca * v) * s);
+        let quad = |u0: f32, v0: f32, u1: f32, v1: f32| vec![scr(u0, v0), scr(u1, v0), scr(u1, v1), scr(u0, v1)];
+        let gold = crate::theme::ON_PHOTO;
+        let outer = quad(-half, -half, half, half);
+        ui.painter().add(egui::Shape::closed_line(outer.clone(), Stroke::new(2.0, gold)));
+        let t = tile as f32;
+        ui.painter().add(egui::Shape::closed_line(quad(-half, -half, -half + t, -half + t),
+            Stroke::new(1.0, gold.gamma_multiply(0.5))));
+        if self.rot_active {
+            // guides to line the weave or grid up with while turning the crop
+            let g = Stroke::new(1.0, Color32::from_white_alpha(110));
+            for k in 1..12 {
+                let o = -half + full as f32 * k as f32 / 12.0;
+                ui.painter().line_segment([scr(o, -half), scr(o, half)], g);
+                ui.painter().line_segment([scr(-half, o), scr(half, o)], g);
+            }
+        }
+        // corner handles: drag to resize the square, the opposite corner stays put (worked out in
+        // the square's own, unturned frame)
         let max_crop = ph.w.min(ph.h) * 5 / 6;
-        let corners = [(r.left_top(), r.right_bottom()), (r.right_top(), r.left_bottom()),
-                       (r.right_bottom(), r.left_top()), (r.left_bottom(), r.right_top())];
-        for (i, (corner, anchor)) in corners.into_iter().enumerate() {
+        let to_px = |q: Pos2| ((q.x - rect.left()) / s, (q.y - rect.top()) / s);
+        let unturn = |q: (f32, f32)| { let (dx, dy) = (q.0 - cx, q.1 - cy); (cx + ca * dx + sa * dy, cy - sa * dx + ca * dy) };
+        for i in 0..4 {
+            let (corner, anchor) = (outer[i], outer[(i + 2) % 4]);
             let hr = Rect::from_center_size(corner, Vec2::splat(14.0));
             let h = ui.interact(hr, egui::Id::unique(("crop_handle", i)), Sense::drag());
             let hot = h.hovered() || h.dragged();
-            ui.painter().rect_filled(Rect::from_center_size(corner, Vec2::splat(if hot { 11.0 } else { 9.0 })), 2.0,
-                Color32::from_rgb(255, 210, 90));
+            ui.painter().rect_filled(Rect::from_center_size(corner, Vec2::splat(if hot { 11.0 } else { 9.0 })), 2.0, gold);
             ui.painter().rect_stroke(Rect::from_center_size(corner, Vec2::splat(if hot { 11.0 } else { 9.0 })), 2.0,
                 Stroke::new(1.0, Color32::from_gray(30)), egui::StrokeKind::Outside);
             if hot {
@@ -1150,11 +1281,14 @@ impl App {
             }
             if h.dragged() {
                 if let Some(pos) = h.interact_pointer_pos() {
-                    let to_px = |q: Pos2| ((q.x - rect.left()) / s, (q.y - rect.top()) / s);
-                    let (crop, x, y) = crop_from_handle(to_px(anchor), to_px(pos), (ph.w, ph.h), &self.p, max_crop);
+                    let (crop, x, y) = crop_from_handle(unturn(to_px(anchor)), unturn(to_px(pos)), (ph.w, ph.h), &self.p, max_crop);
+                    // the new square's centre, turned back into the photo
+                    let nf = { let mut q = self.p.clone(); q.crop = crop; q.full_crop() } as f32;
+                    let (ux, uy) = (x as f32 + nf / 2.0 - cx, y as f32 + nf / 2.0 - cy);
+                    let (ncx, ncy) = (cx + ca * ux - sa * uy, cy + sa * ux + ca * uy);
                     self.p.crop = crop;
-                    self.p.crop_x = x;
-                    self.p.crop_y = y;
+                    self.p.crop_x = (ncx - nf / 2.0).max(0.0) as usize;
+                    self.p.crop_y = (ncy - nf / 2.0).max(0.0) as usize;
                 }
             }
             if h.drag_stopped() {
@@ -1164,27 +1298,31 @@ impl App {
         if self.p.synthesized() {
             // the wider area the patches come from
             let q = crate::synth::source_params(&self.p, ph.w, ph.h);
-            let qf = q.full_crop().min(ph.w.min(ph.h));
-            let sr = Rect::from_min_size(rect.min + Vec2::new(q.crop_x as f32 * s, q.crop_y as f32 * s), Vec2::splat(qf as f32 * s));
-            dashed_rect(ui.painter(), sr, Color32::from_rgba_unmultiplied(255, 210, 90, 170));
-            ui.painter().text(sr.left_top() + Vec2::new(4.0, 4.0), egui::Align2::LEFT_TOP, if self.p.repeat == RepeatMode::Procedural { "learns from" } else { "patch source" },
-                egui::FontId::proportional(12.0), Color32::from_rgb(255, 210, 90));
+            let (_, _, qf, qx, qy) = crate::pipeline::crop_geom(ph.w, ph.h, &q);
+            let qh = qf as f32 / 2.0;
+            let (qcx, qcy) = (qx as f32 + qh - cx, qy as f32 + qh - cy);
+            // its centre in the crop frame, so the same turn applies
+            let (qu, qv) = (ca * qcx + sa * qcy, -sa * qcx + ca * qcy);
+            let pts = quad(qu - qh, qv - qh, qu + qh, qv + qh);
+            dashed_poly(ui.painter(), &pts, gold.gamma_multiply(0.7));
+            ui.painter().text(pts[0] + Vec2::new(4.0, 4.0), egui::Align2::LEFT_TOP, if self.p.repeat == RepeatMode::Procedural { "learns from" } else { "patch source" },
+                egui::FontId::proportional(12.0), gold);
         }
         // light arrow (pointing from where the light comes); one per photo for a multi-light capture
+        let c = scr(0.0, 0.0);
+        let rw = full as f32 * s;
         if let Some(ps) = self.info.ps.as_ref().filter(|_| self.maps.is_some()) {
-            let c = r.center();
             for (i, l) in ps.lights.iter().enumerate() {
                 let a = l[0].to_radians();
-                let from = c + Vec2::new(a.cos(), a.sin()) * r.width() * 0.45;
+                let from = c + Vec2::new(a.cos(), a.sin()) * rw * 0.45;
                 ui.painter().arrow(from, (c - from) * 0.45, Stroke::new(2.5, shot_color(i)));
                 let label = from + Vec2::new(a.cos(), a.sin()) * 12.0;
                 ui.painter().text(label, egui::Align2::CENTER_CENTER, format!("{}", i + 1), egui::FontId::proportional(15.0), shot_color(i));
             }
         } else if self.maps.is_some() {
             let a = self.info.light_from_deg.to_radians();
-            let c = r.center();
-            let from = c + Vec2::new(a.cos(), a.sin()) * r.width() * 0.45;
-            ui.painter().arrow(from, (c - from) * 0.6, Stroke::new(3.0, Color32::from_rgb(255, 240, 120)));
+            let from = c + Vec2::new(a.cos(), a.sin()) * rw * 0.45;
+            ui.painter().arrow(from, (c - from) * 0.6, Stroke::new(3.0, gold));
         }
 
         // flat swatch: scroll / pinch to zoom (up to 6 x 6 copies, down to 4 screen px per map
@@ -1308,9 +1446,10 @@ impl App {
             }
             None => {
                 let p = ui.painter();
-                p.rect_filled(sw, 4.0, Color32::from_gray(40));
+                let pal = crate::theme::of(ui);
+                p.rect_filled(sw, 4.0, pal.gray(3));
                 p.text(sw.center(), egui::Align2::CENTER_CENTER, "Tiling preview appears after processing",
-                    egui::FontId::proportional(14.0), Color32::GRAY);
+                    egui::FontId::proportional(14.0), pal.gray(10));
             }
         }
         ui.allocate_rect(area, Sense::hover());
@@ -1386,13 +1525,16 @@ fn shot_color(i: usize) -> Color32 {
 
 /// "PHOTOMETRIC · fit 2.3%" chip: how well one colour + one surface tilt per pixel explains all the photos.
 fn ps_badge(ui: &mut egui::Ui, ps: &PsInfo) -> egui::Response {
+    let pal = crate::theme::of(ui);
     let (text, col) = match ps.residual {
         Some(r) => {
-            let col = if r < 0.06 { Color32::from_rgb(60, 150, 85) } else if r < 0.12 { Color32::from_rgb(180, 140, 30) } else { Color32::from_rgb(185, 65, 55) };
+            let col = if r < 0.06 { pal.good } else if r < 0.12 { pal.warn } else { pal.bad };
             (format!("PHOTOMETRIC · fit {:.1}%", r * 100.0), col)
         }
-        None => ("PHOTOMETRIC · 3 photos, no check".to_string(), Color32::from_rgb(105, 105, 115)),
+        None => ("PHOTOMETRIC · 3 photos, no check".to_string(), pal.gray(9)),
     };
+    // amber is light: dark text on it, white on the others
+    let text_col = if col == pal.warn { Color32::from_gray(20) } else { Color32::WHITE };
     let tip = format!(
         "Normals and colour measured from the photos (photometric stereo).\n\
          Fit residual = how far the photos are from one colour + one surface tilt per pixel (relative RMS).\n\
@@ -1400,7 +1542,7 @@ fn ps_badge(ui: &mut egui::Ui, ps: &PsInfo) -> egui::Response {
          {:.1}% of samples were dropped as shadow, highlight or clipped.{}",
         ps.rejected * 100.0,
         if ps.residual.is_none() { "\nWith exactly 3 photos the fit is always exact, so there is nothing to check: add a 4th." } else { "" });
-    ui.add(egui::Button::new(egui::RichText::new(text).color(Color32::WHITE).small().strong()).fill(col).sense(Sense::hover()))
+    ui.add(egui::Button::new(egui::RichText::new(text).color(text_col).small().strong()).fill(col).sense(Sense::hover()))
         .on_hover_text(tip)
 }
 
@@ -1414,8 +1556,8 @@ impl App {
                 "Re-render match {:.2} · measured depth {:.3} mm · grain {:.1} px",
                 self.info.match_corr, ps.measured_depth_mm, self.info.period_px));
             if ps.measured_depth_mm > 0.0 && (self.m.depth_mm - ps.measured_depth_mm).abs() > 0.002 {
-                if ui.small_button(format!("Use measured depth ({:.3} mm)", ps.measured_depth_mm))
-                    .on_hover_text("Relief measured from the photos. Depends on the scale (grain size / crop width) and on the light heights being right.")
+                if widgets::soft(ui, &format!("Use measured depth ({:.3} mm)", ps.measured_depth_mm),
+                    "Relief measured from the photos. Depends on the scale (grain size / crop width) and on the light heights being right.")
                     .clicked()
                 {
                     self.m.depth_mm = ps.measured_depth_mm.clamp(0.005, 5.0);
@@ -1485,36 +1627,57 @@ fn histogram_widget(ui: &mut egui::Ui, hist: &[f32], black: f32, white: f32, gam
     let w = ui.available_width().min(300.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 54.0), Sense::hover());
     let p = ui.painter();
-    p.rect_filled(rect, 3.0, Color32::from_gray(28));
+    let pal = crate::theme::of(ui);
+    p.rect_filled(rect, 3.0, pal.gray(3));
     let bw = rect.width() / hist.len() as f32;
     for (i, &v) in hist.iter().enumerate() {
         let x = rect.left() + i as f32 * bw;
         let h = v.sqrt() * (rect.height() - 4.0);
-        p.rect_filled(Rect::from_min_max(Pos2::new(x, rect.bottom() - h), Pos2::new(x + bw, rect.bottom())), 0.0, Color32::from_gray(150));
+        p.rect_filled(Rect::from_min_max(Pos2::new(x, rect.bottom() - h), Pos2::new(x + bw, rect.bottom())), 0.0, pal.gray(8));
     }
     let mark = |t: f32, c: Color32| {
         let x = rect.left() + t.clamp(0.0, 1.0) * rect.width();
         p.line_segment([Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())], Stroke::new(1.5, c));
     };
-    mark(black, Color32::from_rgb(90, 160, 255));
-    mark(white, Color32::from_rgb(255, 200, 90));
+    mark(black, pal.gray(12));
+    mark(white, pal.accent(9));
     // midtone point: input value that maps to 50% grey
-    mark(black + (white - black) * 0.5f32.powf(gamma), Color32::from_gray(220));
+    mark(black + (white - black) * 0.5f32.powf(gamma), pal.gray(11));
 }
 
-/// Rainbow strip under the colorize hue slider.
-fn hue_bar(ui: &mut egui::Ui) {
-    let w = ui.available_width().min(220.0);
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 6.0), Sense::hover());
-    let n = 36;
-    for i in 0..n {
-        let h = i as f32 / n as f32 * 360.0;
-        let c = crate::grade::grade_pixel(&crate::grade::Grade { colorize: 1.0, colorize_hue: h, colorize_sat: 0.9, ..Default::default() }, [0.5; 3]);
-        let x0 = rect.left() + i as f32 / n as f32 * rect.width();
-        let x1 = rect.left() + (i + 1) as f32 / n as f32 * rect.width();
-        ui.painter().rect_filled(Rect::from_min_max(Pos2::new(x0, rect.top()), Pos2::new(x1, rect.bottom())), 0.0,
-            Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8));
-    }
+/// Hue picker: a slider whose track is the spectrum and whose handle shows the chosen colour at
+/// `sat`, with the number and label beside it like the other sliders. Returns true when changed.
+fn hue_slider(ui: &mut egui::Ui, hue: &mut f32, sat: f32, label: &str) -> bool {
+    let col = |h: f32, s: f32| {
+        let c = crate::grade::grade_pixel(&crate::grade::Grade { colorize: 1.0, colorize_hue: h, colorize_sat: s, ..Default::default() }, [0.5; 3]);
+        Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8)
+    };
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        let size = Vec2::new(ui.spacing().slider_width, ui.spacing().interact_size.y);
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        let r = ui.spacing().slider_rail_height.max(6.0) * 0.5 + 1.0;
+        let track = rect.shrink2(Vec2::new(r, 0.0));
+        if let Some(pos) = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked()) {
+            *hue = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0) * 360.0;
+            changed = true;
+        }
+        let rail = Rect::from_center_size(track.center(), Vec2::new(track.width(), 2.0 * r));
+        let p = ui.painter();
+        let n = 48;
+        for i in 0..n {
+            let x0 = rail.left() + i as f32 / n as f32 * rail.width();
+            let x1 = rail.left() + (i + 1) as f32 / n as f32 * rail.width() + 0.5;
+            p.rect_filled(Rect::from_min_max(Pos2::new(x0, rail.top()), Pos2::new(x1, rail.bottom())), 0.0, col((i as f32 + 0.5) / n as f32 * 360.0, 0.9));
+        }
+        let x = track.left() + *hue / 360.0 * track.width();
+        let w = ui.style().interact(&resp);
+        let hr = size.y * 0.42;
+        p.circle(Pos2::new(x, rect.center().y), hr, col(*hue, sat.max(0.15)), Stroke::new(w.fg_stroke.width.max(1.5), w.fg_stroke.color));
+        changed |= ui.add(egui::DragValue::new(hue).range(0.0..=360.0).suffix("°").max_decimals(0)).changed();
+        ui.label(label);
+    });
+    changed
 }
 
 /// Text font plus the Lucide icon font. egui's emoji and logo fonts are left out on purpose:
@@ -1576,11 +1739,11 @@ fn flat_pyramid(m: &Maps) -> Vec<ColorImage> {
     out
 }
 
-fn dashed_rect(p: &egui::Painter, r: Rect, col: Color32) {
+/// Dashed closed outline through `pts`.
+fn dashed_poly(p: &egui::Painter, pts: &[Pos2], col: Color32) {
     let st = Stroke::new(1.5, col);
-    let pts = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
-    for w in pts.windows(2) {
-        p.extend(egui::Shape::dashed_line(&[w[0], w[1]], st, 6.0, 4.0));
+    for i in 0..pts.len() {
+        p.extend(egui::Shape::dashed_line(&[pts[i], pts[(i + 1) % pts.len()]], st, 6.0, 4.0));
     }
 }
 
