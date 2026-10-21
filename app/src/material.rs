@@ -269,6 +269,7 @@ pub fn apply_kind(kind: Kind, p: &mut Params, m: &mut Props) {
     // quilting may rotate patches only where the material has no direction
     p.synth_rotate = !matches!(kind, Kind::Wood | Kind::Fabric | Kind::Metal);
     // what the procedural engine builds on top of the photo's statistics
+    p.proc_tune = Default::default();
     p.proc_structure = match kind {
         Kind::Wood => Structure::Grain,
         Kind::Fabric => Structure::Weave,

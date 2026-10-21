@@ -428,6 +428,18 @@ impl App {
                 self.request_render();
             }
             8 => shot("s5_preview.png"),
+            // the structure's strengths: everything off, then everything pushed
+            9 => {
+                self.tab = Tab::Photo;
+                self.p.proc_tune = crate::synth::ProcTune { grain_lines: 0.0, rings: 0.0, waviness: 0.0, cells: 0.0 };
+                self.request_process();
+            }
+            10 => shot("s6_tune_off.png"),
+            11 => {
+                self.p.proc_tune = crate::synth::ProcTune { grain_lines: 0.95, rings: 2.0, waviness: 3.0, cells: 0.95 };
+                self.request_process();
+            }
+            12 => shot("s7_tune_high.png"),
             _ => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         }
     }
@@ -1085,7 +1097,7 @@ impl App {
         // photo on the left, flat tiling swatch on the right
         let area = ui.available_rect_before_wrap();
         let gap = 18.0;
-        let label_h = 72.0;
+        let label_h = 58.0;
         let right_w = ((area.width() - gap) * 0.45).min(area.height() - label_h).max(160.0);
         let left_w = area.width() - gap - right_w;
         let (tw, th) = (ph.w as f32, ph.h as f32);
@@ -1187,8 +1199,15 @@ impl App {
                 let (zmin, zmax) = ((one_to_one / 4.0).min(fit), 6.0f32);
                 let (mut zoom, mut pan) = self.flat_view.unwrap_or((fit, Vec2::ZERO));
                 let mut moved = false;
+                let px_per_texel = one_to_one / zoom;
+                let detail = if px_per_texel >= 0.95 {
+                    format!("Showing the preview map at full resolution ({} px), {} screen px per map px.", ft.n, trim_num((px_per_texel * 10.0).round() / 10.0))
+                } else {
+                    format!("Showing {:.0}% of the preview map's resolution ({} px).", px_per_texel * 100.0, ft.n)
+                };
+                let wrap = if self.p.synthesized() { " Shown 2 × 2 at fit so you can check that its edges wrap." } else { "" };
                 let resp = ui.interact(sw, egui::Id::unique("flat_swatch"), Sense::click_and_drag())
-                    .on_hover_text("Scroll or pinch to zoom, drag to move, double-click to fit");
+                    .on_hover_text(format!("Scroll or pinch to zoom, drag to move, double-click to fit.{wrap}\n{detail} Exports are made at the resolution chosen under Export."));
                 if resp.hovered() {
                     let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
                     let factor = pinch * (scroll * 0.003).exp();
@@ -1269,11 +1288,9 @@ impl App {
                     format!("Seamless tile: {:.1} mm", mm)
                 };
                 let text = if zoom < 0.95 {
-                    format!("{what}, showing {:.0}% of one copy", zoom * 100.0)
-                } else if self.p.synthesized() {
-                    format!("{what}, shown {z} × {z} so you can check that its edges wrap")
+                    format!("{what}, {:.0}% of one copy", zoom * 100.0)
                 } else {
-                    format!("{what}, repeated {z} × {z}")
+                    format!("{what}, {z} × {z}")
                 };
                 let ty = sw.bottom() + 8.0;
                 p.text(Pos2::new(sw.left(), ty), egui::Align2::LEFT_TOP, text, egui::FontId::proportional(13.0), ui.visuals().text_color());
@@ -1288,13 +1305,6 @@ impl App {
                 p.line_segment([Pos2::new(x0 + bar_px, by - 5.0), Pos2::new(x0 + bar_px, by + 5.0)], st);
                 let lbl = if bar_mm >= 10.0 { format!("{} cm", trim_num(bar_mm / 10.0)) } else { format!("{} mm", trim_num(bar_mm)) };
                 p.text(Pos2::new(x0 + bar_px + 8.0, by), egui::Align2::LEFT_CENTER, lbl, egui::FontId::proportional(12.0), ui.visuals().weak_text_color());
-                let px_per_texel = one_to_one / zoom;
-                let detail = if px_per_texel >= 0.95 {
-                    format!("full map resolution ({} px), {} screen px per map px", ft.n, trim_num((px_per_texel * 10.0).round() / 10.0))
-                } else {
-                    format!("{:.0}% of map resolution ({} px)", px_per_texel * 100.0, ft.n)
-                };
-                p.text(Pos2::new(x0, by + 12.0), egui::Align2::LEFT_TOP, detail, egui::FontId::proportional(12.0), ui.visuals().weak_text_color());
             }
             None => {
                 let p = ui.painter();

@@ -70,8 +70,14 @@ default (tick *include displacement* to add it). *Depth (mm)* drives the normal 
 | **Procedural, from photo statistics** | Generated to match the photo's spectrum, depth distribution and colour; exactly periodic | No seams or patches at any size; very even surfaces |
 
 Procedural uses random-phase synthesis with one noise field shared by height, tone and colour (so grooves stay as dark
-as in the photo), then matches the height histogram (*Groove sharpness*). It keeps grain size and depth but not
-individual cells or occasional creases, so it reads slightly softer than the photo. CLI: `--procedural 300`.
+as in the photo), then matches the height histogram (*Groove sharpness*; *Grain* / *Fleck sharpness* for wood and
+stone). It keeps grain size and depth but not individual cells or occasional creases, so it reads slightly softer than
+the photo. CLI: `--procedural 300`.
+
+On top of the statistics it builds a **Structure**, picked by the material type and changeable in *Tiling & crop*:
+*Plain*, *Wood grain*, *Woven lattice*, *Pebbled cells* (leather) or *Flecks* (stone, terrazzo). Wood grain adds
+*Grain lines*, *Growth rings* and *Ring waviness* (0 = straight, quarter-sawn; higher = flat-sawn arcs); pebbled cells
+add *Cell strength*. The defaults are the tuned look, and *Reset* brings them back. CLI: `--structure grain`.
 
 ### Large, from photo patches
 

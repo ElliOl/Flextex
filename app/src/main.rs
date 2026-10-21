@@ -154,7 +154,7 @@ fn cli(args: &[String]) -> anyhow::Result<()> {
         let a2 = worker::stage_a(&ph, stack.as_ref(), &q);
         let b2 = pipeline::stage_b(&a2, &q);
         let ts = std::time::Instant::now();
-        let sp = synth::SynthParams { coverage_mm: p.coverage_mm, seed: p.synth_seed, rotate: p.synth_rotate, structure: p.proc_structure };
+        let sp = synth::SynthParams { coverage_mm: p.coverage_mm, seed: p.synth_seed, rotate: p.synth_rotate, structure: p.proc_structure, tune: p.proc_tune };
         let f = if p.repeat == pipeline::RepeatMode::Procedural {
             synth::procedural(&ph, &q, &a2, &b2, mm_src, &sp, res, p.proc_hist)
         } else {

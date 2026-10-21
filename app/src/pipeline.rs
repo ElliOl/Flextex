@@ -56,6 +56,7 @@ pub struct Params {
     pub repeat: RepeatMode,
     pub proc_hist: f32, // procedural: how strongly to restore the photo's height distribution (0..1)
     pub proc_structure: crate::synth::Structure, // procedural: material structure added (set by the type)
+    pub proc_tune: crate::synth::ProcTune, // procedural: strengths of that structure
     pub coverage_mm: f32,
     pub synth_seed: u32,
     pub synth_rotate: bool,
@@ -98,7 +99,7 @@ impl Params {
             shot_lights: vec![], ps_elev: 45.0,
             tone_from_height: 0.25, photo_color_var: 0.0, rough_peak: 0.52, rough_crevice: 0.72,
             ao: 0.6, color: None, wb: [1.0; 3], grade: crate::grade::Grade::default(),
-            repeat: RepeatMode::Tile, proc_hist: 1.0, proc_structure: crate::synth::Structure::Plain, coverage_mm: 300.0, synth_seed: 1, synth_rotate: true, synth_source: 2.0, scale_mode: ScaleMode::GrainSize, grain_mm: 1.3, crop_mm: 60.0,
+            repeat: RepeatMode::Tile, proc_hist: 1.0, proc_structure: crate::synth::Structure::Plain, proc_tune: Default::default(), coverage_mm: 300.0, synth_seed: 1, synth_rotate: true, synth_source: 2.0, scale_mode: ScaleMode::GrainSize, grain_mm: 1.3, crop_mm: 60.0,
         }
     }
 

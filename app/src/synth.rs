@@ -17,6 +17,32 @@ pub struct SynthParams {
     pub rotate: bool,
     /// procedural only: material structure on top of the statistics
     pub structure: Structure,
+    pub tune: ProcTune,
+}
+
+/// Strengths of the procedural structures (the defaults are the tuned look).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct ProcTune {
+    /// wood: how much the fibre grooves take over the height and tone (0 = none)
+    pub grain_lines: f32,
+    /// wood: growth-ring band strength (multiplier on the photo's own banding)
+    pub rings: f32,
+    /// wood: how far the rings meander (multiplier; 0 = straight)
+    pub waviness: f32,
+    /// leather: how much the pebbled cells take over the height (0 = none)
+    pub cells: f32,
+}
+
+impl Default for ProcTune {
+    fn default() -> Self {
+        ProcTune { grain_lines: 0.7, rings: 1.0, waviness: 1.0, cells: 0.5 }
+    }
+}
+
+impl ProcTune {
+    pub fn key(&self) -> [u32; 4] {
+        [self.grain_lines.to_bits(), self.rings.to_bits(), self.waviness.to_bits(), self.cells.to_bits()]
+    }
 }
 
 const NCH: usize = 5; // h, resid, chroma r, g, b
@@ -537,7 +563,7 @@ fn remove_quadratic(f: &mut Field) {
 /// heights, cross-faded into one periodic profile per channel, then laid across the tile along a
 /// smooth periodic warp so the bands meander like the figure in the photo. `low` are source-pixel
 /// fields from `band_source`; `f` is output px per source px.
-fn wood_bands(low: &[Field], r: f32, f: f32, n: usize, seed: u64) -> Vec<Field> {
+fn wood_bands(low: &[Field], r: f32, f: f32, n: usize, seed: u64, waviness: f32) -> Vec<Field> {
     let full = low[0].w as f32;
     let (c, s) = (r.cos(), r.sin());
     // largest square inside the photo crop once turned, in output px
@@ -594,7 +620,7 @@ fn wood_bands(low: &[Field], r: f32, f: f32, n: usize, seed: u64) -> Vec<Field> 
         shifts.push(best.1 as f32);
     }
     let rms = (shifts.iter().map(|s| s * s).sum::<f32>() / shifts.len().max(1) as f32).sqrt();
-    let drift = (rms / strip as f32).clamp(0.03, 0.6);
+    let drift = (rms / strip as f32).clamp(0.03, 0.6) * waviness.max(0.0);
 
     // one periodic profile of length n per channel, from segments of different strips
     let ov = ((n / 8).min(m / 4)).max(8) as f32;
@@ -1006,7 +1032,7 @@ pub fn procedural(photo: &Photo, q: &Params, a: &StageA, b: &StageB, mm_per_src_
     if sp.structure == Structure::Cells {
         let cell = cells(n, (n as f32 / period.max(2.0)).round() as usize, seed);
         let (hm, hs) = (out[0].mean(), out[0].std().max(1e-9));
-        let c = 0.5f32;
+        let c = sp.tune.cells.clamp(0.0, 0.95);
         let k = (1.0 - c * c).sqrt();
         let old = out[0].clone();
         out[0] = old.zip(&cell, |h, z| hm + hs * (k * (h - hm) / hs + c * z));
@@ -1036,9 +1062,10 @@ pub fn procedural(photo: &Photo, q: &Params, a: &StageA, b: &StageB, mm_per_src_
             let k = (1.0 - c * c).sqrt();
             f.d.par_iter_mut().zip(g.d.par_iter()).for_each(|(v, &z)| *v = fm + k * (*v - fm) + sign * c * fs * z);
         };
-        mix(&mut out[0], 0.7, 1.0);
+        let c = sp.tune.grain_lines.clamp(0.0, 0.95);
+        mix(&mut out[0], c, 1.0);
         let old = out[1].clone();
-        mix(&mut out[1], 0.7, 1.0);
+        mix(&mut out[1], c, 1.0);
         follow(&mut out, &old, &resampled, 1, 2..5);
     }
     // wood: the fibre tone takes the shape of the photo's distribution (thin dark grooves on a
@@ -1050,9 +1077,10 @@ pub fn procedural(photo: &Photo, q: &Params, a: &StageA, b: &StageB, mm_per_src_
     }
     // wood: growth-ring bands on tone and colour
     if !low.is_empty() {
-        let bands = wood_bands(&low, rot, f, n, seed);
+        let bands = wood_bands(&low, rot, f, n, seed, sp.tune.waviness);
+        let k = sp.tune.rings.max(0.0);
         for (c, band) in bands.iter().enumerate() {
-            out[c + 1].d.par_iter_mut().zip(band.d.par_iter()).for_each(|(v, b)| *v += b);
+            out[c + 1].d.par_iter_mut().zip(band.d.par_iter()).for_each(|(v, b)| *v += k * b);
         }
     }
     if turn {
@@ -1115,7 +1143,7 @@ mod procedural_tests {
         let a = pipeline::stage_a(&ph, &q);
         let b = pipeline::stage_b(&a, &q);
         for structure in Structure::ALL {
-            let sp = SynthParams { coverage_mm: 120.0, seed: 3, rotate: false, structure };
+            let sp = SynthParams { coverage_mm: 120.0, seed: 3, rotate: false, structure, tune: ProcTune::default() };
             let f = procedural(&ph, &q, &a, &b, 0.25, &sp, 256, 1.0);
             for (name, fl) in [("height", &f.h), ("tone", &f.resid), ("red", &f.chroma[0])] {
                 let (rx, ry) = seam_ratio(fl);
@@ -1133,7 +1161,7 @@ mod procedural_tests {
         let q = source_params(&p, ph.w, ph.h);
         let a = pipeline::stage_a(&ph, &q);
         let b = pipeline::stage_b(&a, &q);
-        let sp = SynthParams { coverage_mm: 120.0, seed: 3, rotate: false, structure: Structure::Grain };
+        let sp = SynthParams { coverage_mm: 120.0, seed: 3, rotate: false, structure: Structure::Grain, tune: ProcTune::default() };
         let f = procedural(&ph, &q, &a, &b, 0.25, &sp, 256, 1.0);
         // fibres run vertically in the photo: the tone varies across x far more than along y
         let n = f.n;

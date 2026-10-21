@@ -6,6 +6,7 @@ use super::{best_res, histogram_widget, hue_bar, parse_hex, reveal, slider, App,
 use crate::icons;
 use crate::material::{Knob, Props};
 use crate::pipeline::{Params, RepeatMode, ScaleMode};
+use crate::synth::Structure;
 use eframe::egui::{self, Color32, Sense, Vec2};
 
 /// Header text: title, then a dimmer summary of what's inside.
@@ -101,6 +102,15 @@ impl App {
             RepeatMode::Tile if self.info.tile_mm > 0.0 => format!("seamless tile, {:.1} mm", self.info.tile_mm),
             RepeatMode::Tile => "seamless tile".into(),
             RepeatMode::Patches => format!("large from patches, {:.0} mm", self.p.coverage_mm),
+            RepeatMode::Procedural if self.p.proc_structure != Structure::Plain => {
+                let st = match self.p.proc_structure {
+                    Structure::Grain => "wood grain",
+                    Structure::Weave => "weave",
+                    Structure::Cells => "cells",
+                    _ => "flecks",
+                };
+                format!("procedural {st}, {:.0} mm", self.p.coverage_mm)
+            }
             RepeatMode::Procedural => format!("procedural, {:.0} mm", self.p.coverage_mm),
         };
         egui::CollapsingHeader::new(head(ui, "Tiling & crop", &summary)).id_salt("sec_tiling")
@@ -433,6 +443,41 @@ impl App {
             RepeatMode::Patches | RepeatMode::Procedural => {
                 ch |= ui.add(egui::Slider::new(&mut self.p.coverage_mm, 20.0..=3000.0).logarithmic(true).text("Size (mm)"))
                     .on_hover_text("Real-world size of the whole texture, e.g. a seat panel or a door card").changed();
+                if self.p.repeat == RepeatMode::Procedural {
+                    // what the engine builds on top of the photo's statistics; the type picks it
+                    let st = self.p.proc_structure;
+                    ui.horizontal(|ui| {
+                        ui.label("Structure");
+                        egui::ComboBox::from_id_salt("structure").selected_text(st.label()).show_ui(ui, |ui| {
+                            for s in Structure::ALL {
+                                ch |= ui.selectable_value(&mut self.p.proc_structure, s, s.label()).on_hover_text(s.hint()).changed();
+                            }
+                        }).response.on_hover_text(format!("{}\nSet by the material type; Reset brings it back.", st.hint()));
+                    });
+                    // the structure's own strengths
+                    let t = &mut self.p.proc_tune;
+                    match st {
+                        Structure::Grain => {
+                            ch |= slider(ui, "Grain lines", &mut t.grain_lines, 0.0..=0.95, "Thin dark fibre lines in the wood. 0 = none, only the photo's own fibre detail.");
+                            ch |= slider(ui, "Growth rings", &mut t.rings, 0.0..=2.0, "Strength of the growth-ring bands, taken from the photo's own banding. 1 = as in the photo.");
+                            ch |= slider(ui, "Ring waviness", &mut t.waviness, 0.0..=3.0, "How far the rings meander. 0 = straight, quarter-sawn look; higher = wavier, flat-sawn look.");
+                        }
+                        Structure::Cells => {
+                            ch |= slider(ui, "Cell strength", &mut t.cells, 0.0..=0.95, "How pronounced the pebbled cells are. 0 = only the photo's statistics.");
+                        }
+                        _ => {}
+                    }
+                    let (label, tip) = match st {
+                        Structure::Grain => ("Grain sharpness", "How closely the grain lines and the height follow the photo. 1 = crisp dark grain like the original; 0 = soft, even streaks."),
+                        Structure::Cells => ("Groove sharpness", "How closely the cells, grooves and tone follow the photo. 1 = deep, narrow grooves like the original; 0 = soft, even bumps."),
+                        Structure::Flecks => ("Fleck sharpness", "How closely the flecks follow the photo. 1 = crisp chips with the photo's contrast; 0 = soft, blended speckle."),
+                        _ => ("Groove sharpness", "How closely the height distribution follows the photo. 1 = deep, narrow grooves like the original; 0 = soft, even bumps."),
+                    };
+                    ch |= ui.add(egui::Slider::new(&mut self.p.proc_hist, 0.0..=1.0).text(label)).on_hover_text(tip).changed();
+                } else {
+                    ch |= ui.checkbox(&mut self.p.synth_rotate, "Allow 180° turns")
+                        .on_hover_text("More variety. Off for directional materials: wood grain, weaves, brushed metal.").changed();
+                }
                 ui.horizontal(|ui| {
                     if ui.button(format!("{}  New variation", icons::SHUFFLE)).clicked() {
                         self.p.synth_seed = self.p.synth_seed % 99999 + 1;
@@ -441,13 +486,6 @@ impl App {
                     ch |= ui.add(egui::DragValue::new(&mut self.p.synth_seed).range(1..=99999))
                         .on_hover_text("Variation number: the same number gives the same arrangement").changed();
                 });
-                if self.p.repeat == RepeatMode::Procedural {
-                    ch |= ui.add(egui::Slider::new(&mut self.p.proc_hist, 0.0..=1.0).text("Groove sharpness"))
-                        .on_hover_text("How closely the height distribution follows the photo. 1 = deep, narrow grooves like the original; 0 = soft, even bumps.").changed();
-                } else {
-                    ch |= ui.checkbox(&mut self.p.synth_rotate, "Allow 180° turns")
-                        .on_hover_text("More variety. Off for directional materials: wood grain, weaves, brushed metal.").changed();
-                }
                 ch |= ui.add(egui::Slider::new(&mut self.p.synth_source, 1.0..=3.0).text("Source area (× crop)"))
                     .on_hover_text("How much of the photo around the crop to learn from. Bigger = more variety, but blurry or unevenly lit parts get used too.").changed();
             }

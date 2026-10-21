@@ -101,7 +101,7 @@ struct State {
     synth_cache: Option<(SynthKey, Arc<Fields>)>,
 }
 
-type SynthKey = (((usize, usize, usize, u32, u64), [u32; 6]), u32, u32, bool, usize, u32, u8, u32, u8);
+type SynthKey = (((usize, usize, usize, u32, u64), [u32; 6]), u32, u32, bool, usize, u32, u8, u32, u8, [u32; 4]);
 
 /// Preview resolution for a large texture: about 0.12 mm per pixel, never finer than the photo.
 pub fn unique_preview_res(coverage_mm: f32, mm_per_src_px: f32) -> usize {
@@ -125,13 +125,13 @@ fn synth_fields(photo: &Photo, stack: Option<&Stack>, p: &Params, mm_src: f32, r
         }
     };
     let key: SynthKey = (ks, p.coverage_mm.to_bits(), p.synth_seed, p.synth_rotate, res, mm_src.to_bits(),
-                         p.repeat as u8, p.proc_hist.to_bits(), p.proc_structure as u8);
+                         p.repeat as u8, p.proc_hist.to_bits(), p.proc_structure as u8, p.proc_tune.key());
     if let Some((k, f)) = synth_cache {
         if *k == key {
             return f.clone();
         }
     }
-    let sp = SynthParams { coverage_mm: p.coverage_mm, seed: p.synth_seed, rotate: p.synth_rotate, structure: p.proc_structure };
+    let sp = SynthParams { coverage_mm: p.coverage_mm, seed: p.synth_seed, rotate: p.synth_rotate, structure: p.proc_structure, tune: p.proc_tune };
     let f = Arc::new(match p.repeat {
         pipeline::RepeatMode::Procedural => synth::procedural(photo, &q, &a2, &b2, mm_src, &sp, res, p.proc_hist),
         _ => synth::synthesize(&a2, &b2, mm_src, &sp, res),
