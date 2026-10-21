@@ -61,13 +61,15 @@ option. If so, ask IT to allow-list flextex.exe, or get a signed build
    - Lacquer / Polish / Glaze are the clear coat under each trade's name.
      Its thickness runs from Thick (a smooth layer over the texture) to
      Thin (the coat follows the texture, so the material looks glossy).
+     Once it's thin, its "rougher" balance makes the tops or grooves duller.
    - "Color > Advanced" edits the color map: contrast, hue, levels, color
      ranges, recolor, blur, sharpen. "Before" shows the unadjusted color.
    - Ctrl+Z / Ctrl+Y to undo / redo.
 4. Click "Export..." and choose a folder.
 
-The full manual with screenshots and a demo video is in the docs\manual
-folder of the source, or ask whoever sent you this build.
+MANUAL: open Flextex-Manual.html (next to this file) in any browser. It has
+every setting, with screenshots. Keep flextex-demo.mp4 beside it to play the
+narrated demo video.
 
 MORE FAITHFUL: MULTI-LIGHT CAPTURE
 Shoot 4 photos of the same spot with the phone fixed (tripod or a stack of

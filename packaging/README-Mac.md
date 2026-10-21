@@ -25,7 +25,8 @@ From Terminal instead: `cd app && cargo run --release`
 
 ## Use it
 
-The manual (`docs/manual/index.html`, with screenshots and a demo video) walks through every setting.
+**Open `Flextex-Manual.html`** (next to this README) for the manual: every setting, with screenshots. Keep
+`flextex-demo.mp4` beside it to play the narrated demo video.
 
 1. **Open or drop a photo** (HEIC, JPG, PNG or TIFF), and answer three questions: what the material is, where its
    color comes from (*From photo* or a *Known color* hex), and how big it is (crop width or grain size, in mm).
@@ -44,6 +45,7 @@ The manual (`docs/manual/index.html`, with screenshots and a demo video) walks t
      means something in it was changed; the arrow after a setting resets it.
    - **Lacquer / Polish / Glaze** are the clear coat under each trade's name. Its thickness runs from *Thick* (a
      smooth layer over the texture) to *Thin* (the coat follows the texture, so the material itself looks glossy).
+     Once it's thin, its *rougher* balance makes the tops or the grooves duller.
    - **Color › Advanced** edits the color map like an image editor: contrast, hue, levels (with a histogram),
      color ranges, recolor, blur and sharpen. *Before* shows the unadjusted color.
    - Cmd+Z / Shift+Cmd+Z undo and redo.

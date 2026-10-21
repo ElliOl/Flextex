@@ -43,7 +43,8 @@ A step-by-step manual with screenshots for coworkers is in [`../docs/manual/`](.
    matter for that type (e.g. *Lacquer* for wood, *Polish* for stone and terrazzo, *Metallic yarn* for fabric,
    *Subsurface* for translucent); everything else is under *Advanced properties*. *Lacquer*, *Polish* and *Glaze* are
    the clear coat under each trade's name; once it's on, its thickness runs from *Thick* (a smooth layer over the
-   texture) to *Thin* (the coat follows the texture, so the material itself looks glossy). A muted red dot on a section title
+   texture) to *Thin* (the coat follows the texture, so the material itself looks glossy). Once it's thin, a *rougher*
+   balance (*Peaks* / *Crevices*) sets which part of the coat is rougher. A muted red dot on a section title
    marks a section holding a setting that differs from its default; a small reset arrow appears after that setting.
    Changing the type takes its defaults right away until you've tuned something; after that *Reset* loads them.
 3. **Get the color right.** *From photo* keeps all of its colors (terrazzo, wood, prints): use *White point* and
@@ -76,7 +77,9 @@ U3M has no emission slot, so use the .glb or .mtlx for emissive materials. Displ
 default (tick *with displacement* under *Formats* to add it). *Depth (mm)* drives the normal strength and the height map's range.
 A coat that isn't fully thick gets a coat normal: `textures/<name>_coat_normal.png` in the U3M (the normal's tilt
 baked at the coat's strength), `clearcoatNormalTexture` in the .glb and `geometry_coat_normal` in the .mtlx.
-CLI: `--coat-texture 0..1` (0 = thick, 1 = thin).
+A coat rougher on its peaks or crevices adds `<name>_coat_roughness.png` (U3M `clearcoat_roughness`, glTF
+`clearcoatRoughnessTexture`, MaterialX `coat_roughness`).
+CLI: `--coat-texture 0..1` (0 = thick, 1 = thin), `--coat-rough-spread -0.5..0.5` (crevices minus peaks).
 
 ## Repeat modes
 

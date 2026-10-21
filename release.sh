@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build Flextex for macOS + Windows and zip it for sharing.
-#   ./release.sh   ->  dist/Flextex-Windows-<date>.zip  (exe + README + sample photo)
-#                      dist/Flextex-mac-<date>.zip      (Rust source + Flextex.app launcher, no build output)
+#   ./release.sh   ->  dist/Flextex-Windows-<date>.zip  (exe + README + manual + sample photo)
+#                      dist/Flextex-mac-<date>.zip      (Rust source + Flextex.app launcher + manual, no build output)
 # Needs: Homebrew Rust (mac build), rustup with the x86_64-pc-windows-gnu target, and mingw-w64:
 #   brew install rust mingw-w64
 #   curl https://sh.rustup.rs -sSf | sh -s -- -y --no-modify-path --profile minimal
@@ -31,6 +31,7 @@ rm -rf "$W" && mkdir -p "$W"
 x86_64-w64-mingw32-strip -o "$W/flextex.exe" target-win/x86_64-pc-windows-gnu/release/flextex.exe
 sed 's/$/\r/' "$ROOT/packaging/README-Windows.txt" > "$W/README.txt"   # CRLF for Notepad
 [ -f "$ROOT/packaging/sample_sage_leather.jpg" ] && cp "$ROOT/packaging/sample_sage_leather.jpg" "$W/"
+python3 "$ROOT/packaging/build_manual.py" "$W"   # Flextex-Manual.html (images inside) + flextex-demo.mp4
 rm -f "$DIST"/Flextex-Windows-*.zip "$DIST"/Flextex-source-*.zip "$DIST"/Flextex-mac-*.zip
 (cd "$DIST" && zip -qr "Flextex-Windows-$VER.zip" Flextex-Windows)
 # macOS source + double-click launcher (Rust app only: no Python prototype, no build output)
@@ -39,6 +40,7 @@ rm -rf "$DIST/stage" && mkdir -p "$M"
 rsync -a --exclude target --exclude target-win --exclude .git --exclude .DS_Store "$APP" "$M/"
 rsync -a "$ROOT/Flextex.app" "$ROOT/release.sh" "$ROOT/packaging" "$M/"
 cp "$ROOT/packaging/README-Mac.md" "$M/README.md"
+python3 "$ROOT/packaging/build_manual.py" "$M"
 printf "dist/\napp/target/\napp/target-win/\n" > "$M/.gitignore"
 (cd "$DIST/stage" && zip -qry "$DIST/Flextex-mac-$VER.zip" Flextex -x "*.DS_Store")
 rm -rf "$DIST/stage"
