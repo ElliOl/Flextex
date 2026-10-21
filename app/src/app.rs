@@ -106,6 +106,16 @@ pub struct App {
     panel_tab: Tab,
     /// window wide enough to show the preview and the photo & crop side by side
     wide: bool,
+    /// left and right edge of the preview view last frame (the island keeps within them)
+    view_x: Option<(f32, f32)>,
+    /// width of the tool island's sliders, narrowed when the island would be wider than the view
+    island_slider_w: f32,
+    /// too narrow even then: the sliders move into their tools' menus; width they needed inline
+    island_compact: bool,
+    island_min_w: f32,
+    /// the window has been sized to the tool island at launch (`fit_window`), and frames waited
+    window_fitted: bool,
+    fit_frames: u8,
     /// which preview level the tool island's slider sets: 0 exposure, 1 lights, 2 environment
     level: usize,
     /// next click on the photo sets the white point
@@ -176,7 +186,7 @@ impl App {
             shots: vec![], pending_multi: vec![], ps_depth_applied: false, grid_checked: false, kind_applied: Kind::Leather, hsl_mode: 1, focus_grade: false, focus_repeat: false, focus_advanced: false, flat_tex: None, flat_view: None, flat_sw_w: 0.0, flat_dirty: false, flat_edges: true,
             last_render_req: std::time::Instant::now(), last_render_recv: std::time::Instant::now(),
             history: vec![], hist_idx: 0, guess: None, kind_user_set: false,
-            panel_tab: Tab::Preview, wide: false, level: 0, picking_wb: false, res_synth: false, scale_seeded: false, scale_full: 0, scale_seed_mm: 0.0, crop_default: 0, rot_active: false, hex_buf: String::new(),
+            panel_tab: Tab::Preview, wide: false, view_x: None, island_slider_w: 84.0, island_compact: false, island_min_w: 0.0, window_fitted: false, fit_frames: 0, level: 0, picking_wb: false, res_synth: false, scale_seeded: false, scale_full: 0, scale_seed_mm: 0.0, crop_default: 0, rot_active: false, hex_buf: String::new(),
         }
     }
 
@@ -879,7 +889,7 @@ impl eframe::App for App {
 
         // never narrower than its rows (a narrower drag left a black box over the panel); the
         // scrollbar gets its own lane at the right edge, clear of the section chevrons
-        egui::Panel::left("controls").resizable(true).default_size(380.0).size_range(340.0..=620.0)
+        let left = egui::Panel::left("controls").resizable(true).default_size(380.0).size_range(340.0..=620.0)
             .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin { left: 12, right: 2, top: 4, bottom: 12 }))
             .show(ui, |ui| {
                 self.open_buttons(ui);
@@ -919,14 +929,42 @@ impl eframe::App for App {
                 }
             });
         // the tool island, centred over the view (between the side panel and the window's edge)
-        let cx = central.response.rect.center().x;
-        egui::Area::new(egui::Id::unique("tool_island")).pivot(egui::Align2::CENTER_TOP).fixed_pos(Pos2::new(cx, 8.0))
+        // over the view: the island keeps the view's own left and right edges (the 12 pt margins
+        // from the panel and the window edge), its sliders giving way when there's less room
+        let c = central.response.rect;
+        let (lo, hi) = match self.view_x {
+            Some(x) if self.tab == Tab::Preview && !self.wide => x,
+            _ => (c.left() + 12.0, c.right() - 12.0),
+        };
+        let cx = (lo + hi) / 2.0;
+        let island = egui::Area::new(egui::Id::unique("tool_island")).pivot(egui::Align2::CENTER_TOP).fixed_pos(Pos2::new(cx, 8.0))
             .order(egui::Order::Foreground)
             .show(&ctx, |ui| {
                 let (p, r) = self.tool_island(ui, &ctx);
                 process |= p;
                 render |= r;
             });
+        let (w, room) = (island.response.rect.width(), hi - lo);
+        if self.island_compact {
+            // back to inline sliders once they'd fit again
+            if room >= self.island_min_w + 8.0 {
+                self.island_compact = false;
+                ctx.request_repaint();
+            }
+        } else {
+            let sw = self.island_slider_w;
+            let fit = if w > room + 0.5 { (sw - (w - room) / 2.0).max(36.0) } else if w < room - 8.0 { (sw + (room - w) / 2.0).min(84.0) } else { sw };
+            if (fit - sw).abs() > 0.5 {
+                self.island_slider_w = fit;
+                ctx.request_repaint();
+            } else if sw <= 36.5 && w > room + 0.5 {
+                // even the narrowest sliders don't fit: icons only, sliders in their menus
+                self.island_min_w = w;
+                self.island_compact = true;
+                ctx.request_repaint();
+            }
+        }
+        self.fit_window(&ctx, left.response.rect.width(), w);
 
         if self.setup_open {
             process |= self.setup_window(&ctx);
@@ -960,7 +998,7 @@ impl App {
         let show_photo = self.tab == Tab::Photo || (self.wide && self.tab == Tab::Preview);
         widgets::island(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            ui.spacing_mut().slider_width = 84.0;
+            ui.spacing_mut().slider_width = self.island_slider_w;
             let cmd = if cfg!(target_os = "macos") { "Cmd+" } else { "Ctrl+" };
             if widgets::tool(ui, icons::UNDO_2, false, self.can_undo(), &format!("Undo ({cmd}Z)")).clicked() {
                 self.undo();
@@ -986,8 +1024,16 @@ impl App {
                     }
                 }
                 let tip = if self.view.shape == Shape::Sphere { "Ball diameter (preview only)" } else { "Cube edge (preview only)" };
-                ui.label(egui::RichText::new(icons::MOVE_DIAGONAL).size(16.0).color(crate::theme::of(ui).gray(11))).on_hover_text(tip);
-                rr |= widgets::slider(ui, &mut self.view.object_mm, 5.0..=1000.0, "mm", tip, Some(View::default().object_mm), true, Some(0));
+                if self.island_compact {
+                    // a small window: the slider lives in the tool's menu
+                    widgets::tool_panel(ui, icons::MOVE_DIAGONAL, false, tip, |ui| {
+                        widgets::menu_title(ui, if self.view.shape == Shape::Sphere { "Ball diameter" } else { "Cube edge" });
+                        rr |= widgets::slider(ui, &mut self.view.object_mm, 5.0..=1000.0, "mm", "", Some(View::default().object_mm), true, Some(0));
+                    });
+                } else {
+                    ui.label(egui::RichText::new(icons::MOVE_DIAGONAL).size(16.0).color(crate::theme::of(ui).gray(11))).on_hover_text(tip);
+                    rr |= widgets::slider(ui, &mut self.view.object_mm, 5.0..=1000.0, "mm", tip, Some(View::default().object_mm), true, Some(0));
+                }
                 widgets::divider(ui);
                 widgets::tool_menu(ui, lighting_icon(self.view.lighting), false, "Lighting. Drag on the preview to move the key light; near the edge puts it behind the object.", |ui| {
                     widgets::menu_title(ui, "Lighting");
@@ -1010,20 +1056,36 @@ impl App {
                 // levels: pick which one, its slider stays in the island
                 const LEVELS: [(&str, &str); 3] = [(icons::APERTURE, "Exposure"), (icons::LIGHTBULB, "Lights"), (icons::TENT_TREE, "Environment")];
                 let (icon, name) = LEVELS[self.level];
-                widgets::tool_menu(ui, icon, false, &format!("Level: {name} (preview only). Pick which level the slider sets."), |ui| {
-                    widgets::menu_title(ui, "Level");
-                    for (i, (ic, nm)) in LEVELS.iter().enumerate() {
-                        if widgets::menu_item(ui, ic, nm, self.level == i) {
-                            self.level = i;
-                        }
-                    }
-                });
                 let d = View::default();
-                rr |= match self.level {
-                    0 => widgets::slider(ui, &mut self.view.exposure, 0.2..=4.0, "", "Exposure", Some(d.exposure), true, Some(2)),
-                    1 => widgets::slider(ui, &mut self.view.light_intensity, 0.1..=4.0, "", "Lights", Some(d.light_intensity), true, Some(2)),
-                    _ => widgets::slider(ui, &mut self.view.env_intensity, 0.0..=4.0, "", "Environment", Some(d.env_intensity), false, Some(2)),
+                let compact = self.island_compact;
+                let level_slider = |ui: &mut egui::Ui, level: usize, view: &mut View| match level {
+                    0 => widgets::slider(ui, &mut view.exposure, 0.2..=4.0, "", "Exposure", Some(d.exposure), true, Some(2)),
+                    1 => widgets::slider(ui, &mut view.light_intensity, 0.1..=4.0, "", "Lights", Some(d.light_intensity), true, Some(2)),
+                    _ => widgets::slider(ui, &mut view.env_intensity, 0.0..=4.0, "", "Environment", Some(d.env_intensity), false, Some(2)),
                 };
+                let tip = format!("Level: {name} (preview only). Pick which level the slider sets.");
+                if compact {
+                    // a small window: the pick and its slider in one menu that stays open while used
+                    widgets::tool_panel(ui, icon, false, &tip, |ui| {
+                        widgets::menu_title(ui, "Level");
+                        for (i, (ic, nm)) in LEVELS.iter().enumerate() {
+                            if widgets::menu_item(ui, ic, nm, self.level == i) {
+                                self.level = i;
+                            }
+                        }
+                        rr |= level_slider(ui, self.level, &mut self.view);
+                    });
+                } else {
+                    widgets::tool_menu(ui, icon, false, &tip, |ui| {
+                        widgets::menu_title(ui, "Level");
+                        for (i, (ic, nm)) in LEVELS.iter().enumerate() {
+                            if widgets::menu_item(ui, ic, nm, self.level == i) {
+                                self.level = i;
+                            }
+                        }
+                    });
+                    rr |= level_slider(ui, self.level, &mut self.view);
+                }
                 if widgets::tool(ui, icons::RULER, self.view.ruler, true, "Ruler").clicked() {
                     self.view.ruler = !self.view.ruler;
                 }
@@ -1053,6 +1115,27 @@ impl App {
             }
         });
         (false, rr)
+    }
+
+    /// Once at launch (after a few frames, so the island has its real width): size the window so
+    /// the square view is exactly as wide as the tool island, with the same 12 pt margins around
+    /// it. Never bigger than the screen; skipped when FLEXTEX_WINDOW sets the size.
+    fn fit_window(&mut self, ctx: &egui::Context, panel_w: f32, island_w: f32) {
+        if self.window_fitted || std::env::var("FLEXTEX_WINDOW").is_ok() {
+            return;
+        }
+        self.fit_frames += 1;
+        if self.fit_frames < 3 || island_w < 100.0 {
+            ctx.request_repaint();
+            return;
+        }
+        self.window_fitted = true;
+        // window = side panel + margin + view + margin; height = top strip + margin + view + margin
+        let mut size = Vec2::new(panel_w + 12.0 + island_w + 12.0, 54.0 + 4.0 + island_w + 12.0);
+        if let Some(m) = ctx.input(|i| i.viewport().monitor_size) {
+            size = size.min(m * 0.95);
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size));
     }
 
     /// The app title, top left.
@@ -1207,6 +1290,7 @@ impl App {
         let avail = ui.available_rect_before_wrap();
         let side = avail.width().min(avail.height()).max(200.0);
         let rect = Rect::from_min_size(Pos2::new(avail.center().x - side / 2.0, avail.top()), Vec2::splat(side));
+        self.view_x = Some((rect.left(), rect.right()));
         let resp = ui.allocate_rect(rect, Sense::click_and_drag());
         // render at the screen's pixel density (capped), in steps so resizing doesn't thrash
         let want = (((side * ui.ctx().pixels_per_point()) / 64.0).round() as usize * 64).clamp(256, 1280);

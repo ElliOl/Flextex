@@ -43,7 +43,7 @@ fn main() -> eframe::Result {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Flextex")
             .with_inner_size(window_size())
-            .with_min_inner_size([900.0, 600.0])
+            .with_min_inner_size([940.0, 640.0])
             .with_drag_and_drop(true),
         ..Default::default()
     };

@@ -225,6 +225,15 @@ pub fn tool(ui: &mut egui::Ui, icon: &str, on: bool, enabled: bool, tip: &str) -
 /// A tool with options: the icon with a small corner mark; clicking it opens a labelled menu
 /// below the island. `on` tints it like an active tool.
 pub fn tool_menu(ui: &mut egui::Ui, icon: &str, on: bool, tip: &str, add: impl FnOnce(&mut egui::Ui)) {
+    tool_popup(ui, icon, on, tip, egui::PopupCloseBehavior::CloseOnClick, add);
+}
+
+/// Like `tool_menu`, but for a slider: it stays open while it's used, until a click outside.
+pub fn tool_panel(ui: &mut egui::Ui, icon: &str, on: bool, tip: &str, add: impl FnOnce(&mut egui::Ui)) {
+    tool_popup(ui, icon, on, tip, egui::PopupCloseBehavior::CloseOnClickOutside, add);
+}
+
+fn tool_popup(ui: &mut egui::Ui, icon: &str, on: bool, tip: &str, close: egui::PopupCloseBehavior, add: impl FnOnce(&mut egui::Ui)) {
     let pal = theme::of(ui);
     let resp = tool(ui, icon, on, true, tip);
     let open = egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
@@ -236,8 +245,9 @@ pub fn tool_menu(ui: &mut egui::Ui, icon: &str, on: bool, tip: &str, add: impl F
     let c = resp.rect.right_bottom() - Vec2::new(6.0, 6.0);
     ui.painter().add(egui::Shape::convex_polygon(vec![c + Vec2::new(3.0, -3.0), c + Vec2::new(3.0, 3.0), c + Vec2::new(-3.0, 3.0)],
         if on { pal.accent(11) } else { pal.gray(10) }, Stroke::NONE));
-    // a picking menu: narrow, and it closes once something is picked
+    // narrow; a picking menu closes once something is picked
     egui::Popup::menu(&resp)
+        .close_behavior(close)
         .gap(10.0)
         .show(|ui| {
             ui.set_width(190.0);
