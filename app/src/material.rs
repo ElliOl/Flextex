@@ -94,6 +94,7 @@ pub enum Knob {
     Coat,
     CoatRoughness,
     CoatTexture,
+    CoatRoughSpread,
     Sheen,
     SheenRoughness,
     Transmission,
@@ -103,9 +104,10 @@ pub enum Knob {
 }
 
 impl Knob {
-    pub const ALL: [Knob; 12] = [
+    pub const ALL: [Knob; 13] = [
         Knob::Metalness, Knob::Specular, Knob::Ior, Knob::Coat, Knob::CoatRoughness, Knob::CoatTexture,
-        Knob::Sheen, Knob::SheenRoughness, Knob::Transmission, Knob::Subsurface, Knob::Scatter, Knob::Emission,
+        Knob::CoatRoughSpread, Knob::Sheen, Knob::SheenRoughness, Knob::Transmission, Knob::Subsurface,
+        Knob::Scatter, Knob::Emission,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -115,6 +117,7 @@ impl Knob {
             Knob::Coat => "Clear coat",
             Knob::CoatRoughness => "Coat roughness",
             Knob::CoatTexture => "Coat thickness",
+            Knob::CoatRoughSpread => "Coat rougher",
             Knob::Sheen => "Sheen",
             Knob::SheenRoughness => "Sheen roughness",
             Knob::Transmission => "Transmission",
@@ -131,6 +134,7 @@ impl Knob {
             Knob::Coat => "Clear layer on top: lacquer, glaze, clear coat.",
             Knob::CoatRoughness => "0 = mirror-like coat, higher = satin coat.",
             Knob::CoatTexture => "Thick: a smooth layer over the texture. Thin: the coat follows the texture, so the material itself looks glossy.",
+            Knob::CoatRoughSpread => "Which part of the coat is rougher: towards Crevices for a coat glossy on the tops and dull in the grooves, towards Peaks for one worn dull on the tops. The middle is even.",
             Knob::Sheen => "Soft rim of light from fibers (fabric, velvet).",
             Knob::SheenRoughness => "Lower = tighter, brighter rim.",
             Knob::Transmission => "See-through: glass, clear plastic. The base color tints it.",
@@ -143,6 +147,8 @@ impl Knob {
     pub fn parent(self) -> Option<Knob> {
         match self {
             Knob::CoatRoughness | Knob::CoatTexture => Some(Knob::Coat),
+            // a thick coat is a flat layer: it has no peaks and crevices of its own
+            Knob::CoatRoughSpread => Some(Knob::CoatTexture),
             Knob::SheenRoughness => Some(Knob::Sheen),
             Knob::Scatter => Some(Knob::Subsurface),
             Knob::Ior => Some(Knob::Transmission),
@@ -157,6 +163,7 @@ impl Knob {
             Knob::Coat => m.coat_weight,
             Knob::CoatRoughness => m.coat_roughness,
             Knob::CoatTexture => m.coat_texture,
+            Knob::CoatRoughSpread => m.coat_rough_spread,
             Knob::Sheen => m.sheen_weight,
             Knob::SheenRoughness => m.sheen_roughness,
             Knob::Transmission => m.transmission_weight,
@@ -173,6 +180,7 @@ impl Knob {
             Knob::Coat => &mut m.coat_weight,
             Knob::CoatRoughness => &mut m.coat_roughness,
             Knob::CoatTexture => &mut m.coat_texture,
+            Knob::CoatRoughSpread => &mut m.coat_rough_spread,
             Knob::Sheen => &mut m.sheen_weight,
             Knob::SheenRoughness => &mut m.sheen_roughness,
             Knob::Transmission => &mut m.transmission_weight,
@@ -181,9 +189,9 @@ impl Knob {
             Knob::Emission => &mut m.emission_strength,
         }
     }
-    /// the property does something: its parent, if any, is switched on
+    /// the property does something: its parent, if any, is switched on (and active itself)
     pub fn active(self, m: &Props) -> bool {
-        self.parent().is_none_or(|p| p.get(m) > 0.0)
+        self.parent().is_none_or(|p| p.get(m) > 0.0 && p.active(m))
     }
 }
 
@@ -195,13 +203,14 @@ impl Kind {
             Kind::Leather => &[(Knob::Sheen, "Sheen")],
             Kind::Fabric => &[(Knob::Sheen, "Sheen"), (Knob::Metalness, "Metallic yarn")],
             Kind::Stone => &[(Knob::Coat, "Polish"), (Knob::CoatRoughness, "Polish roughness"),
-                (Knob::CoatTexture, "Polish thickness")],
+                (Knob::CoatTexture, "Polish thickness"), (Knob::CoatRoughSpread, "Polish rougher")],
             Kind::Velvet => &[(Knob::Sheen, "Sheen"), (Knob::SheenRoughness, "Sheen roughness")],
             Kind::Wood => &[(Knob::Coat, "Lacquer"), (Knob::CoatRoughness, "Lacquer roughness"),
-                (Knob::CoatTexture, "Lacquer thickness")],
-            Kind::Ceramic => &[(Knob::CoatRoughness, "Glaze roughness"), (Knob::CoatTexture, "Glaze thickness")],
+                (Knob::CoatTexture, "Lacquer thickness"), (Knob::CoatRoughSpread, "Lacquer rougher")],
+            Kind::Ceramic => &[(Knob::CoatRoughness, "Glaze roughness"), (Knob::CoatTexture, "Glaze thickness"),
+                (Knob::CoatRoughSpread, "Glaze rougher")],
             Kind::CarPaint => &[(Knob::Metalness, "Metallic flake"), (Knob::CoatRoughness, "Clear coat roughness"),
-                (Knob::CoatTexture, "Clear coat thickness")],
+                (Knob::CoatTexture, "Clear coat thickness"), (Knob::CoatRoughSpread, "Clear coat rougher")],
             Kind::Clear => &[(Knob::Ior, "IOR")],
             Kind::Translucent => &[(Knob::Subsurface, "Subsurface"), (Knob::Scatter, "Scatter distance (mm)")],
             Kind::Emissive => &[(Knob::Emission, "Glow strength")],
@@ -219,6 +228,7 @@ pub struct Props {
     pub coat_weight: f32,
     pub coat_roughness: f32,
     pub coat_texture: f32, // 0 = a smooth coat over the relief, 1 = the coat follows the relief (its normal)
+    pub coat_rough_spread: f32, // coat roughness in the crevices minus on the peaks, around `coat_roughness`
     pub transmission_weight: f32,
     pub subsurface_weight: f32,
     pub subsurface_radius_mm: f32,
@@ -234,10 +244,22 @@ impl Default for Props {
     fn default() -> Self {
         Props {
             metalness: 0.0, specular_weight: 1.0, ior: 1.5, coat_weight: 0.0, coat_roughness: 0.05, coat_texture: 0.0,
-            transmission_weight: 0.0, subsurface_weight: 0.0, subsurface_radius_mm: 2.0, sheen_weight: 0.0,
-            sheen_roughness: 0.4, emission_strength: 0.0, emission_color: [255, 255, 255], emission_textured: true,
-            depth_mm: 0.3,
+            coat_rough_spread: 0.0, transmission_weight: 0.0, subsurface_weight: 0.0, subsurface_radius_mm: 2.0,
+            sheen_weight: 0.0, sheen_roughness: 0.4, emission_strength: 0.0, emission_color: [255, 255, 255],
+            emission_textured: true, depth_mm: 0.3,
         }
+    }
+}
+
+impl Props {
+    /// The coat's roughness spread in effect: 0 while the coat is off or thick (a flat layer).
+    pub fn coat_spread(&self) -> f32 {
+        if Knob::CoatRoughSpread.active(self) { self.coat_rough_spread } else { 0.0 }
+    }
+    /// The coat's roughness at a pixel `peak` of the way from crevice (0) to peak (1), see
+    /// `Maps::peak`: `coat_roughness` on average, shifted by the spread like the base roughness.
+    pub fn coat_rough_at(&self, peak: f32) -> f32 {
+        (self.coat_roughness + self.coat_spread() * (0.5 - peak)).clamp(0.0, 1.0)
     }
 }
 

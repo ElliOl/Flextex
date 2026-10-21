@@ -72,6 +72,7 @@ fn window_size() -> [f32; 2] {
 ///   [--structure plain|grain|weave|cells]  (procedural: default from --kind)
 ///   [--crop <px>]                         (tile crop size; default 1280, placed by auto crop)
 ///   [--coat-texture 0..1]                 (coat thickness: 0 = thick, smooth; 1 = thin, follows the relief)
+///   [--coat-rough-spread -0.5..0.5]       (thin coat: crevice minus peak roughness, around the coat's own)
 /// Three or more photos = multi-light capture (fixed camera, light moved between shots).
 fn cli(args: &[String]) -> anyhow::Result<()> {
     use material::Kind;
@@ -168,6 +169,9 @@ fn cli(args: &[String]) -> anyhow::Result<()> {
     if let Some(c) = opt("--coat-texture") {
         m.coat_texture = c.parse::<f32>()?.clamp(0.0, 1.0);
     }
+    if let Some(c) = opt("--coat-rough-spread") {
+        m.coat_rough_spread = c.parse::<f32>()?.clamp(-0.5, 0.5);
+    }
     let maps = if p.synthesized() {
         // large non-repeating texture: quilt a bigger source area of the photo
         let mm_src = pipeline::tile_mm(&a, &p) / a.t as f32;
@@ -197,7 +201,7 @@ fn cli(args: &[String]) -> anyhow::Result<()> {
     let t5 = std::time::Instant::now();
     let o = export::Options { name, png: true, u3m: true, glb: true, mtlx: true, u3m_displacement: false };
     let files = export::export_all(std::path::Path::new(out), &o, &maps, &m, &img, serde_json::json!({"kind": format!("{kind:?}"), "photos": photos, "depth_mm": m.depth_mm,
-        "coat_texture": m.coat_texture}))?;
+        "coat_texture": m.coat_texture, "coat_rough_spread": m.coat_rough_spread}))?;
     let ms = |a: std::time::Instant, b: std::time::Instant| (b - a).as_millis();
     println!("kind {kind:?}  crop ({x},{y}) t={} period={:.2}px light_from={:.1}deg aniso={:.3} match={:.3} tile={:.1}mm tilt={:.1}deg",
         a.t, a.period, b.light_from_deg, a.aniso, b.match_corr, maps.tile_mm, maps.rms_tilt_deg);

@@ -638,6 +638,9 @@ pub struct Maps {
     pub base: Vec<[f32; 3]>,   // linear
     pub normal: Vec<[f32; 3]>, // OpenGL (+Y up), unit
     pub rough: Vec<f32>,
+    /// how much of a peak each pixel is (0 = crevice, 1 = peak), as the roughness balance weighs it;
+    /// gives the coat its own balance without reprocessing
+    pub peak: Vec<f32>,
     pub ao: Vec<f32>,
     pub height: Vec<f32>, // 0..1
     pub tile_mm: f32,
@@ -751,10 +754,12 @@ pub fn maps_from_fields(photo: &Photo, f: &Fields, p: &Params, depth_mm: f32) ->
     }
 
     let hn = Field::from_vec(res, res, height.clone());
-    let r0 = hn.map(|v| p.rough_crevice + (p.rough_peak - p.rough_crevice) * (v * 1.6 - 0.3).clamp(0.0, 1.0));
+    let peak_w = |v: f32| (v * 1.6 - 0.3).clamp(0.0, 1.0);
+    let r0 = hn.map(|v| p.rough_crevice + (p.rough_peak - p.rough_crevice) * peak_w(v));
     let rough = dsp::blur_wrap(&r0, 0.8 * scale).d;
+    let peak = dsp::blur_wrap(&hn.map(peak_w), 0.8 * scale).d;
 
-    Maps { n: res, base, normal, rough, ao, height, tile_mm: tile, base_color_lin: target, rms_tilt_deg, hist_in }
+    Maps { n: res, base, normal, rough, peak, ao, height, tile_mm: tile, base_color_lin: target, rms_tilt_deg, hist_in }
 }
 
 /// Scale each channel so the map's average is exactly `target`.

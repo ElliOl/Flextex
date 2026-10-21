@@ -347,14 +347,17 @@ struct Level {
     normal: Vec<[f32; 3]>,
     rough: Vec<f32>,
     ao: Vec<f32>,
+    peak: Vec<f32>, // for the coat's own roughness balance
 }
 
 fn build_mips(m: &Maps) -> Vec<Level> {
-    let mut levels = vec![Level { n: m.n, base: m.base.clone(), normal: m.normal.clone(), rough: m.rough.clone(), ao: m.ao.clone() }];
+    let mut levels = vec![Level { n: m.n, base: m.base.clone(), normal: m.normal.clone(), rough: m.rough.clone(), ao: m.ao.clone(),
+                                  peak: m.peak.clone() }];
     while levels.last().unwrap().n > 8 && levels.last().unwrap().n % 2 == 0 {
         let l = levels.last().unwrap();
         let (n, h) = (l.n, l.n / 2);
-        let mut nl = Level { n: h, base: vec![[0.0; 3]; h * h], normal: vec![[0.0; 3]; h * h], rough: vec![0.0; h * h], ao: vec![0.0; h * h] };
+        let mut nl = Level { n: h, base: vec![[0.0; 3]; h * h], normal: vec![[0.0; 3]; h * h], rough: vec![0.0; h * h], ao: vec![0.0; h * h],
+                           peak: vec![0.0; h * h] };
         for y in 0..h {
             for x in 0..h {
                 let o = y * h + x;
@@ -363,6 +366,7 @@ fn build_mips(m: &Maps) -> Vec<Level> {
                     nl.normal[o] = add(nl.normal[o], sc(l.normal[i], 0.25));
                     nl.rough[o] += l.rough[i] * 0.25;
                     nl.ao[o] += l.ao[i] * 0.25;
+                    nl.peak[o] += l.peak[i] * 0.25;
                 }
             }
         }
@@ -394,20 +398,34 @@ impl Tex {
         let var = (1.0 - len) / len;
         (b, n.norm(), (r * r + var * 2.0).sqrt().min(1.0), a)
     }
+
+    /// How much of a peak the texture is here (0 = crevice, 1 = peak), at the same mip as `sample`.
+    fn peak(&self, u: f32, v: f32) -> f32 {
+        let lod = self.lod.clamp(0.0, (self.mips.len() - 1) as f32);
+        let l0 = lod.floor() as usize;
+        let l1 = (l0 + 1).min(self.mips.len() - 1);
+        let f = lod - l0 as f32;
+        let at = |lv: &Level| taps(lv.n, u, v).iter().map(|&(i, w)| lv.peak[i] * w).sum::<f32>();
+        let p0 = at(&self.mips[l0]);
+        if f < 1e-3 || l0 == l1 { p0 } else { p0 + (at(&self.mips[l1]) - p0) * f }
+    }
 }
 
-fn sample_level(lv: &Level, u: f32, v: f32) -> (Rgb, V3, f32, f32) {
-    let n = lv.n;
+/// The four bilinear taps (index, weight) at (u, v), wrapping around.
+fn taps(n: usize, u: f32, v: f32) -> [(usize, f32); 4] {
     let x = u.rem_euclid(1.0) * n as f32 - 0.5;
     let y = v.rem_euclid(1.0) * n as f32 - 0.5;
     let (x0, y0) = (x.floor(), y.floor());
     let (fx, fy) = (x - x0, y - y0);
     let ix = |k: f32| (k as isize).rem_euclid(n as isize) as usize;
-    let taps = [(ix(x0), ix(y0), (1.0 - fx) * (1.0 - fy)), (ix(x0 + 1.0), ix(y0), fx * (1.0 - fy)),
-                (ix(x0), ix(y0 + 1.0), (1.0 - fx) * fy), (ix(x0 + 1.0), ix(y0 + 1.0), fx * fy)];
+    let at = |xx: usize, yy: usize| yy * n + xx;
+    [(at(ix(x0), ix(y0)), (1.0 - fx) * (1.0 - fy)), (at(ix(x0 + 1.0), ix(y0)), fx * (1.0 - fy)),
+     (at(ix(x0), ix(y0 + 1.0)), (1.0 - fx) * fy), (at(ix(x0 + 1.0), ix(y0 + 1.0)), fx * fy)]
+}
+
+fn sample_level(lv: &Level, u: f32, v: f32) -> (Rgb, V3, f32, f32) {
     let (mut b, mut nn, mut r, mut a) = ([0f32; 3], V3(0.0, 0.0, 0.0), 0f32, 0f32);
-    for &(xx, yy, w) in &taps {
-        let i = yy * n + xx;
+    for (i, w) in taps(lv.n, u, v) {
         b = add(b, sc(lv.base[i], w));
         let q = lv.normal[i];
         nn = nn + V3(q[0], q[1], q[2]) * w;
@@ -702,6 +720,8 @@ impl<'a> Scene<'a> {
         let n = (hit.tg * nt.0 + hit.bt * nt.1 + ng * nt.2).norm();
         // the coat's normal: smooth over the relief (a thick coat) up to following it (a thin one)
         let cn = if p.coat_texture > 0.0 { (ng * (1.0 - p.coat_texture) + n * p.coat_texture).norm() } else { ng };
+        // and its roughness: even, or rougher towards the peaks or the crevices
+        let coat_rough = if p.coat_spread() != 0.0 { p.coat_rough_at(self.tex.peak(hit.u, hit.v)) } else { p.coat_roughness };
         let pos = hit.p;
         let vdir = -view;
         let nv = n.dot(vdir).max(1e-4);
@@ -739,7 +759,7 @@ impl<'a> Scene<'a> {
                 if p.coat_weight > 0.0 {
                     let cnl = cn.dot(ld).max(0.0);
                     let ch = cn.dot(h).max(0.0);
-                    let ca2 = (p.coat_roughness.clamp(0.02, 1.0) + l.radius * 0.5).min(1.0).powi(4);
+                    let ca2 = (coat_rough.clamp(0.02, 1.0) + l.radius * 0.5).min(1.0).powi(4);
                     let cd = ca2 / (PI * (ch * ch * (ca2 - 1.0) + 1.0).powi(2));
                     coat_l += cd * 0.04 * cnl * l.intensity * vis / (4.0 * cn.dot(vdir).max(1e-4) * cnl.max(1e-3));
                 }
@@ -798,7 +818,7 @@ impl<'a> Scene<'a> {
             let cnv = cn.dot(vdir).max(1e-4);
             let cf = schlick(0.04, cnv) * p.coat_weight;
             let cr = reflect(view, cn);
-            let crefl = if depth < 1 { self.background(pos + ng * 2e-3, cr, p.coat_roughness, depth + 1) } else { self.sky(cr) };
+            let crefl = if depth < 1 { self.background(pos + ng * 2e-3, cr, coat_rough, depth + 1) } else { self.sky(cr) };
             c = add(sc(c, 1.0 - cf), add(sc(crefl, cf), [coat_l * p.coat_weight; 3]));
         }
 

@@ -87,6 +87,7 @@ struct Encoded {
     height: Vec<u8>,
     orm: Vec<u8>,
     coat_normal: Option<Vec<u8>>, // U3M only, while the coat follows the relief
+    coat_roughness: Option<Vec<u8>>, // while the coat is rougher on its peaks or in its crevices
 }
 
 /// The coat follows the relief by this much (0 = a smooth coat, or no coat at all).
@@ -104,6 +105,12 @@ fn coat_normal_gl(m: &Maps, s: f32) -> RgbImage {
         [x, y, z].map(|c| u8c(c / l * 0.5 + 0.5))
     }).collect();
     RgbImage::from_raw(n, n, buf).unwrap()
+}
+
+/// The coat's roughness per pixel, for a coat rougher on its peaks or in its crevices.
+fn coat_roughness(m: &Maps, props: &Props) -> GrayImage {
+    let n = m.n as u32;
+    GrayImage::from_raw(n, n, m.peak.par_iter().map(|&w| u8c(props.coat_rough_at(w))).collect()).unwrap()
 }
 
 pub fn export_all(
@@ -128,6 +135,7 @@ pub fn export_all(
         roughness: it.next().unwrap(), metallic: it.next().unwrap(), ao: it.next().unwrap(),
         height: it.next().unwrap(), orm: it.next().unwrap(),
         coat_normal: (opt.u3m && coat_follow(props) > 0.0).then(|| encode_rgb(&coat_normal_gl(maps, coat_follow(props)))),
+        coat_roughness: (props.coat_spread() != 0.0).then(|| encode_gray(&coat_roughness(maps, props))),
     };
     let name = &opt.name;
     let mut written = vec![];
@@ -136,6 +144,11 @@ pub fn export_all(
         for (k, b) in [("basecolor", &e.basecolor), ("normal_gl", &e.normal_gl), ("normal_dx", &e.normal_dx),
             ("roughness", &e.roughness), ("metallic", &e.metallic), ("ao", &e.ao), ("height", &e.height), ("orm", &e.orm)] {
             let p = out.join(tex_name(k));
+            fs::write(&p, b)?;
+            written.push(p);
+        }
+        if let Some(b) = &e.coat_roughness {
+            let p = out.join(tex_name("coat_roughness"));
             fs::write(&p, b)?;
             written.push(p);
         }
@@ -215,7 +228,11 @@ fn write_u3m(
         "anisotropy_value": num(0.0),
         "anisotropy_rotation": num(0.0),
         "clearcoat_value": num(props.coat_weight),
-        "clearcoat_roughness": num(props.coat_roughness),
+        "clearcoat_roughness": if e.coat_roughness.is_some() {
+            scalar_tex(props.coat_roughness, "coat_roughness", 1.0)
+        } else {
+            num(props.coat_roughness)
+        },
         "ior": num(props.ior),
         "metalness": num(props.metalness),
         "displacement": if displacement { scalar_tex(0.5, "height", 1.0) } else { num(0.0) },
@@ -272,6 +289,9 @@ fn write_u3m(
     ];
     if let Some(c) = &e.coat_normal {
         entries.push((tex("coat_normal"), c.clone()));
+    }
+    if let Some(c) = &e.coat_roughness {
+        entries.push((tex("coat_roughness"), c.clone()));
     }
     if displacement {
         entries.push((tex("height"), e.height.clone()));
@@ -418,6 +438,7 @@ fn write_glb(path: &Path, name: &str, e: &Encoded, maps: &Maps, props: &Props) -
     let ib = add(&e.basecolor, None, &mut bin);
     let io = add(&e.orm, None, &mut bin);
     let inn = add(&e.normal_gl, None, &mut bin);
+    let icr = e.coat_roughness.as_ref().map(|b| add(b, None, &mut bin));
 
     let emissive = props.emission_strength > 0.0;
     let ec = props.emission_color.map(|c| srgb_to_lin(c as f32 / 255.0));
@@ -441,6 +462,11 @@ fn write_glb(path: &Path, name: &str, e: &Encoded, maps: &Maps, props: &Props) -
         if props.coat_texture > 0.0 {
             // the coat follows the relief: the base's normal map, its tilt scaled down
             coat["clearcoatNormalTexture"] = json!({"index": 2, "scale": props.coat_texture});
+        }
+        if icr.is_some() {
+            // rougher on the peaks or in the crevices: the roughness is baked into the map (read from G)
+            coat["clearcoatRoughnessFactor"] = json!(1.0);
+            coat["clearcoatRoughnessTexture"] = json!({"index": 3});
         }
         ext.insert("KHR_materials_clearcoat".into(), coat);
         used.push("KHR_materials_clearcoat");
@@ -469,6 +495,15 @@ fn write_glb(path: &Path, name: &str, e: &Encoded, maps: &Maps, props: &Props) -
         mat["extensions"]["KHR_materials_emissive_strength"] = json!({"emissiveStrength": props.emission_strength});
         used.push("KHR_materials_emissive_strength");
     }
+    let mut images = vec![
+        json!({"bufferView": ib, "mimeType": "image/png", "name": "basecolor"}),
+        json!({"bufferView": io, "mimeType": "image/png", "name": "orm"}),
+        json!({"bufferView": inn, "mimeType": "image/png", "name": "normal"}),
+    ];
+    if let Some(v) = icr {
+        images.push(json!({"bufferView": v, "mimeType": "image/png", "name": "coat_roughness"}));
+    }
+    let texs: Vec<Value> = (0..images.len()).map(|i| json!({"sampler": 0, "source": i})).collect();
     let gltf = json!({
         "asset": {"version": "2.0", "generator": "Flextex"},
         "extensionsUsed": used,
@@ -476,12 +511,8 @@ fn write_glb(path: &Path, name: &str, e: &Encoded, maps: &Maps, props: &Props) -
         "meshes": [{"name": name, "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TANGENT": 2, "TEXCOORD_0": 3}, "indices": 4, "material": 0}]}],
         "materials": [mat],
         "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}],
-        "images": [
-            {"bufferView": ib, "mimeType": "image/png", "name": "basecolor"},
-            {"bufferView": io, "mimeType": "image/png", "name": "orm"},
-            {"bufferView": inn, "mimeType": "image/png", "name": "normal"}
-        ],
-        "textures": [{"sampler": 0, "source": 0}, {"sampler": 0, "source": 1}, {"sampler": 0, "source": 2}],
+        "images": images,
+        "textures": texs,
         "accessors": [
             {"bufferView": vp, "componentType": 5126, "count": 4, "type": "VEC3", "min": [-s, 0, -s], "max": [s, 0, s]},
             {"bufferView": vn, "componentType": 5126, "count": 4, "type": "VEC3"},
@@ -541,6 +572,19 @@ fn mtlx(name: &str, maps: &Maps, p: &Props) -> String {
     } else {
         (String::new(), String::new(), String::new())
     };
+    // a coat rougher on its peaks or in its crevices: its own roughness texture
+    let (coatr_node, coatr_out, coatr) = if p.coat_spread() != 0.0 {
+        (format!(r#"    <tiledimage name="coat_roughness_tex" type="float">
+      <input name="file" type="filename" value="{}" />
+      <input name="uvtiling" type="vector2" value="{uv}, {uv}" />
+    </tiledimage>
+"#, f("coat_roughness")),
+         r#"    <output name="coat_roughness_out" type="float" nodename="coat_roughness_tex" />
+"#.to_string(),
+         r#"nodegraph="NG" output="coat_roughness_out""#.to_string())
+    } else {
+        (String::new(), String::new(), format!(r#"value="{}""#, p.coat_roughness))
+    };
     format!(r#"<?xml version="1.0"?>
 <!-- Flextex: one texture tile = {tile:.1} mm. Scale UVs so 1 unit = {tile:.1} mm. -->
 <materialx version="1.39" colorspace="lin_rec709">
@@ -560,10 +604,10 @@ fn mtlx(name: &str, maps: &Maps, p: &Props) -> String {
     <normalmap name="normal_map" type="vector3">
       <input name="in" type="vector3" nodename="normal_tex" />
     </normalmap>
-{coat_node}    <output name="base_color_out" type="color3" nodename="base_color_tex" />
+{coat_node}{coatr_node}    <output name="base_color_out" type="color3" nodename="base_color_tex" />
     <output name="roughness_out" type="float" nodename="roughness_tex" />
     <output name="normal_out" type="vector3" nodename="normal_map" />
-{coat_out}  </nodegraph>
+{coat_out}{coatr_out}  </nodegraph>
   <open_pbr_surface name="SR_{name}" type="surfaceshader">
     <input name="base_weight" type="float" value="1.0" />
     <input name="base_color" type="color3" nodegraph="NG" output="base_color_out" />
@@ -572,7 +616,7 @@ fn mtlx(name: &str, maps: &Maps, p: &Props) -> String {
     <input name="specular_ior" type="float" value="{ior}" />
     <input name="specular_roughness" type="float" nodegraph="NG" output="roughness_out" />
     <input name="coat_weight" type="float" value="{coat}" />
-    <input name="coat_roughness" type="float" value="{coatr}" />
+    <input name="coat_roughness" type="float" {coatr} />
     <input name="transmission_weight" type="float" value="{trans}" />
     <input name="transmission_color" type="color3" nodegraph="NG" output="base_color_out" />
     <input name="subsurface_weight" type="float" value="{sss}" />
@@ -588,7 +632,7 @@ fn mtlx(name: &str, maps: &Maps, p: &Props) -> String {
 </materialx>
 "#,
         tile = maps.tile_mm, bc = f("basecolor"), ro = f("roughness"), nm = f("normal_gl"),
-        metal = p.metalness, spec = p.specular_weight, ior = p.ior, coat = p.coat_weight, coatr = p.coat_roughness,
+        metal = p.metalness, spec = p.specular_weight, ior = p.ior, coat = p.coat_weight,
         trans = p.transmission_weight, sss = p.subsurface_weight, sssr = p.subsurface_radius_mm / 1000.0,
         fuzz = p.sheen_weight, fuzzr = p.sheen_roughness)
 }

@@ -67,8 +67,9 @@ struct Dirty {
 
 impl App {
     /// Settings that only mean something while another one is on (lacquer roughness and thickness,
-    /// sheen roughness, scatter distance, IOR, glow color, recolor hue and saturation) go back to their
-    /// defaults when that one is switched off, so they come back fresh. Returns (reprocess, re-render).
+    /// which part of a thin lacquer is rougher, sheen roughness, scatter distance, IOR, glow color,
+    /// recolor hue and saturation) go back to their defaults when that one is switched off, so they
+    /// come back fresh. Returns (reprocess, re-render).
     pub(super) fn revert_orphans(&mut self) -> (bool, bool) {
         let (_, dm) = self.defaults_for(self.kind_applied);
         let mut rr = false;
@@ -673,8 +674,8 @@ impl App {
     }
 }
 
-/// One material property slider (coat thickness as a two-ended control), with its child controls
-/// (emission colour) where it has them.
+/// One material property slider (coat thickness and the coat's roughness balance as two-ended
+/// controls), with its child controls (emission colour) where it has them.
 fn knob_ui(ui: &mut egui::Ui, m: &mut Props, k: Knob, label: &str, default: f32) -> bool {
     let mut ch = false;
     let v = k.get_mut(m);
@@ -687,6 +688,9 @@ fn knob_ui(ui: &mut egui::Ui, m: &mut Props, k: Knob, label: &str, default: f32)
     ch |= if k == Knob::CoatTexture {
         // a two-ended control: a thick coat fills the texture, a thin one follows it
         widgets::ends(ui, v, range, "Thick", "Thin", label, k.tip(), default)
+    } else if k == Knob::CoatRoughSpread {
+        // the base's Peaks / Crevices balance, for the coat
+        widgets::balance(ui, v, 0.5, "Peaks", "Crevices", label, k.tip(), default)
     } else {
         widgets::slider(ui, v, range, label, k.tip(), Some(default), log, Some(2))
     };
