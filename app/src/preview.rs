@@ -348,16 +348,17 @@ struct Level {
     rough: Vec<f32>,
     ao: Vec<f32>,
     peak: Vec<f32>, // for the coat's own roughness balance
+    height: Vec<f32>, // for parallax
 }
 
 fn build_mips(m: &Maps) -> Vec<Level> {
     let mut levels = vec![Level { n: m.n, base: m.base.clone(), normal: m.normal.clone(), rough: m.rough.clone(), ao: m.ao.clone(),
-                                  peak: m.peak.clone() }];
+                                  peak: m.peak.clone(), height: m.height.clone() }];
     while levels.last().unwrap().n > 8 && levels.last().unwrap().n % 2 == 0 {
         let l = levels.last().unwrap();
         let (n, h) = (l.n, l.n / 2);
         let mut nl = Level { n: h, base: vec![[0.0; 3]; h * h], normal: vec![[0.0; 3]; h * h], rough: vec![0.0; h * h], ao: vec![0.0; h * h],
-                           peak: vec![0.0; h * h] };
+                           peak: vec![0.0; h * h], height: vec![0.0; h * h] };
         for y in 0..h {
             for x in 0..h {
                 let o = y * h + x;
@@ -367,6 +368,7 @@ fn build_mips(m: &Maps) -> Vec<Level> {
                     nl.rough[o] += l.rough[i] * 0.25;
                     nl.ao[o] += l.ao[i] * 0.25;
                     nl.peak[o] += l.peak[i] * 0.25;
+                    nl.height[o] += l.height[i] * 0.25;
                 }
             }
         }
@@ -401,13 +403,61 @@ impl Tex {
 
     /// How much of a peak the texture is here (0 = crevice, 1 = peak), at the same mip as `sample`.
     fn peak(&self, u: f32, v: f32) -> f32 {
+        self.scalar(u, v, |lv| &lv.peak)
+    }
+
+    fn height(&self, u: f32, v: f32) -> f32 {
+        self.scalar(u, v, |lv| &lv.height)
+    }
+
+    fn scalar(&self, u: f32, v: f32, map: fn(&Level) -> &[f32]) -> f32 {
         let lod = self.lod.clamp(0.0, (self.mips.len() - 1) as f32);
         let l0 = lod.floor() as usize;
         let l1 = (l0 + 1).min(self.mips.len() - 1);
         let f = lod - l0 as f32;
-        let at = |lv: &Level| taps(lv.n, u, v).iter().map(|&(i, w)| lv.peak[i] * w).sum::<f32>();
+        let at = |lv: &Level| taps(lv.n, u, v).iter().map(|&(i, w)| map(lv)[i] * w).sum::<f32>();
         let p0 = at(&self.mips[l0]);
         if f < 1e-3 || l0 == l1 { p0 } else { p0 + (at(&self.mips[l1]) - p0) * f }
+    }
+
+    /// Parallax occlusion: where a ray entering the top of the relief at (u, v) along `d` (tangent
+    /// frame, d.2 < 0) first meets the height field. `depth` is the relief in tiles (height 0..1).
+    /// Returns the texture coordinates there and how far down it is (0 = top, 1 = deepest crevice).
+    fn parallax(&self, u: f32, v: f32, d: V3, depth: f32) -> (f32, f32, f32) {
+        let z = (-d.2).max(0.25); // grazing views would smear the texture across the tile
+        let (du, dv) = (d.0 / z * depth, -d.1 / z * depth); // texture v runs against the bitangent
+        let steps = (10.0 + 30.0 * (1.0 - z)) as usize;
+        let gap = |t: f32| t - (1.0 - self.height(u + du * t, v + dv * t)); // >= 0 once below the surface
+        let (mut t0, mut g0) = (0.0, gap(0.0));
+        if g0 >= 0.0 {
+            return (u, v, 0.0);
+        }
+        for i in 1..=steps {
+            let t = i as f32 / steps as f32;
+            let g = gap(t);
+            if g >= 0.0 {
+                let t = t0 + (t - t0) * -g0 / (g - g0);
+                return (u + du * t, v + dv * t, t);
+            }
+            (t0, g0) = (t, g);
+        }
+        (u + du, v + dv, 1.0)
+    }
+
+    /// The relief's own shadow towards a light `l` (tangent frame) from a point `t` down: 1 = lit.
+    fn relief_shadow(&self, u: f32, v: f32, t: f32, l: V3, depth: f32) -> f32 {
+        if t <= 0.0 || l.2 <= 0.0 {
+            return 1.0;
+        }
+        let z = l.2.max(0.1);
+        let (du, dv) = (l.0 / z * depth, -l.1 / z * depth);
+        let mut block = 0f32;
+        for i in 1..=8 {
+            let a = t * i as f32 / 8.0; // risen this far towards the top
+            let s = 1.0 - self.height(u + du * a, v + dv * a); // surface depth there
+            block = block.max((t - a - s) * 6.0 * (1.0 - i as f32 / 9.0));
+        }
+        1.0 - block.clamp(0.0, 1.0)
     }
 }
 
@@ -579,6 +629,7 @@ struct Scene<'a> {
     tile_units: f32,
     shadow_samples: usize,
     floor: Floor,
+    relief: f32, // parallax depth in tiles (0 = off)
 }
 
 impl<'a> Scene<'a> {
@@ -715,13 +766,15 @@ impl<'a> Scene<'a> {
 
     fn shade(&self, hit: &Hit, view: V3, depth: u32) -> Rgb {
         let p = self.p;
-        let (base, nt, rough_t, ao) = self.tex.sample(hit.u, hit.v);
         let ng = hit.n;
+        let to_tan = |d: V3| V3(d.dot(hit.tg), d.dot(hit.bt), d.dot(ng));
+        let (u, v, sink) = if self.relief > 0.0 { self.tex.parallax(hit.u, hit.v, to_tan(view), self.relief) } else { (hit.u, hit.v, 0.0) };
+        let (base, nt, rough_t, ao) = self.tex.sample(u, v);
         let n = (hit.tg * nt.0 + hit.bt * nt.1 + ng * nt.2).norm();
         // the coat's normal: smooth over the relief (a thick coat) up to following it (a thin one)
         let cn = if p.coat_texture > 0.0 { (ng * (1.0 - p.coat_texture) + n * p.coat_texture).norm() } else { ng };
         // and its roughness: even, or rougher towards the peaks or the crevices
-        let coat_rough = if p.coat_spread() != 0.0 { p.coat_rough_at(self.tex.peak(hit.u, hit.v)) } else { p.coat_roughness };
+        let coat_rough = if p.coat_spread() != 0.0 { p.coat_rough_at(self.tex.peak(u, v)) } else { p.coat_roughness };
         let pos = hit.p;
         let vdir = -view;
         let nv = n.dot(vdir).max(1e-4);
@@ -740,7 +793,10 @@ impl<'a> Scene<'a> {
         for l in &self.rig.lights {
             let ld = l.dir;
             let nl = n.dot(ld);
-            let vis = self.visibility(pos + ng * 2e-3, l);
+            let mut vis = self.visibility(pos + ng * 2e-3, l);
+            if sink > 0.0 && vis > 0.0 {
+                vis *= self.tex.relief_shadow(u, v, sink, to_tan(ld), self.relief);
+            }
             let li = sc(l.color, l.intensity * vis);
             let wrap = ((nl + w) / (1.0 + w)).max(0.0);
             diff_l = add(diff_l, sc(li, wrap));
@@ -864,6 +920,7 @@ pub fn render(maps: &Maps, props: &Props, view: &View, spp: usize) -> Vec<u8> {
     let scene = Scene {
         p: props, tex: Tex { mips: build_mips(maps), lod }, rig: rig(view), lay,
         emis: sc(ec, props.emission_strength), tile_units, shadow_samples: if spp >= 4 { 4 } else { 1 }, floor: view.floor,
+        relief: props.depth_mm / maps.tile_mm,
     };
     let mut px = vec![0u8; n * n * 4];
     px.par_chunks_mut(n * 4).enumerate().for_each(|(yy, row)| {
