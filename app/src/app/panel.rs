@@ -115,6 +115,7 @@ impl App {
         let (p, m) = (&self.p, &self.m);
         let g = &p.grade;
         let colour = p.color.is_some() || p.wb != [1.0; 3] || differs(p.photo_color_var, dp.photo_color_var)
+            || p.ao_in_color != dp.ao_in_color
             || differs(g.exposure, 0.0) || differs(g.saturation, 0.0) || more_colour_edited(g);
         let mean = |p: &Params| (p.rough_peak + p.rough_crevice) * 0.5;
         let look = (m.depth_mm - dm.depth_mm).abs() > 0.005 * dm.depth_mm || p.flip_height != dp.flip_height
@@ -295,6 +296,8 @@ impl App {
         }
         pr |= sl(ui, "Color variation", &mut self.p.photo_color_var, 0.0..=1.0,
             "0 = one flat color, 1 = all of the photo's variation.", dp.photo_color_var);
+        pr |= ui.checkbox(&mut self.p.ao_in_color, "Bake AO into color").on_hover_text(
+            "Darkens the crevices in the base color, closer to the photo. The AO map is then exported white, so nothing darkens them twice.").changed();
         if from_photo {
             pr |= sl(ui, "Brightness", &mut self.p.grade.exposure, -2.0..=2.0, "In stops. Baked into the base color.", 0.0);
         }

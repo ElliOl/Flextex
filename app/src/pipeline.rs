@@ -51,6 +51,7 @@ pub struct Params {
     pub rough_peak: f32,
     pub rough_crevice: f32,
     pub ao: f32,
+    pub ao_in_color: bool, // darken the base colour by the AO map instead of exporting it (left white)
     pub color: Option<[u8; 3]>, // known average colour (sRGB) to match; None = from photo
     pub wb: [f32; 3], // white balance gains on the photo's colour (linear), from the white-point picker
     pub grade: crate::grade::Grade, // colour adjustments on the base colour map
@@ -100,7 +101,7 @@ impl Params {
             sfs_mix: 0.8, sfs_reg: 0.25, iso: 0.5, denoise: 1.2, light_override: None, flip_height: false,
             shot_lights: vec![], ps_elev: 45.0,
             tone_from_height: 0.25, photo_color_var: 0.0, rough_peak: 0.52, rough_crevice: 0.72,
-            ao: 0.6, color: None, wb: [1.0; 3], grade: crate::grade::Grade::default(),
+            ao: 0.6, ao_in_color: false, color: None, wb: [1.0; 3], grade: crate::grade::Grade::default(),
             repeat: RepeatMode::Tile, proc_hist: 1.0, proc_structure: crate::synth::Structure::Plain, proc_tune: Default::default(), coverage_mm: 300.0, synth_seed: 1, synth_rotate: true, synth_source: 2.0, scale_mode: ScaleMode::GrainSize, grain_mm: 1.3, crop_mm: 60.0,
         }
     }
@@ -722,7 +723,7 @@ pub fn maps_from_fields(photo: &Photo, f: &Fields, p: &Params, depth_mm: f32) ->
     }
     let occ_f = Field::from_vec(res, res, occ);
     let os = occ_f.std() * 3.0 + 1e-9;
-    let ao: Vec<f32> = occ_f.d.par_iter().map(|&o| (1.0 - p.ao * o / os).clamp(0.0, 1.0)).collect();
+    let mut ao: Vec<f32> = occ_f.d.par_iter().map(|&o| (1.0 - p.ao * o / os).clamp(0.0, 1.0)).collect();
     let height: Vec<f32> = h.d.par_iter().map(|&v| (0.5 + v / 6.0).clamp(0.0, 1.0)).collect();
 
     // base colour
@@ -733,17 +734,22 @@ pub fn maps_from_fields(photo: &Photo, f: &Fields, p: &Params, depth_mm: f32) ->
     };
     let cm = [0, 1, 2].map(|c| chroma[c].mean().max(1e-6));
     let rstd = resid.std().max(1e-6);
-    // crevice darkening lives in the AO map and `tone_from_height`, not baked in twice
+    // crevice darkening lives in the AO map and `tone_from_height`, not baked in twice; with
+    // `ao_in_color` the AO goes into the colour and the map is left white
     let mut base: Vec<[f32; 3]> = (0..nn).into_par_iter().map(|i| {
         let hv = h.d[i].clamp(-3.0, 3.0);
         let tone = (p.tone_from_height * 0.5 * hv).exp()
-            * (p.photo_color_var * resid.d[i].clamp(-4.0 * rstd, 4.0 * rstd)).exp();
+            * (p.photo_color_var * resid.d[i].clamp(-4.0 * rstd, 4.0 * rstd)).exp()
+            * if p.ao_in_color { ao[i] } else { 1.0 };
         [0, 1, 2].map(|c| {
             let chroma_var = 1.0 + p.photo_color_var * (chroma[c].d[i] / cm[c] - 1.0);
             target[c] * tone * chroma_var.max(0.0)
         })
     }).collect();
     lock_mean(&mut base, target);
+    if p.ao_in_color {
+        ao.fill(1.0);
+    }
 
     // user colour adjustments (levels, HSL, colorize, blur...) on top of the recovered colour
     let hist_in = crate::grade::histogram(&base);

@@ -253,6 +253,7 @@ kbd { font-family: var(--font-mono); font-size: 0.8125em; border: 1px solid var(
     <tr><td>From photo / Known color</td><td>Keep every color in the photo, or lock the average to a hex value while keeping the photo's variation around it.</td></tr>
     <tr><td>White point</td><td>Click it, then click something white or gray on the photo to remove a color cast. <kbd>Esc</kbd> cancels, the arrow undoes it.</td></tr>
     <tr><td>Color variation</td><td><span class="mono">0–1</span> 0 is one flat color, 1 keeps all of the photo's variation. Wood defaults to 1, plastic to 0.1.</td></tr>
+    <tr><td>Bake AO into color</td><td>Darkens the crevices in the base color with the AO map, closer to the photo. Useful for U3M, which has no AO slot. The AO map is then exported white so nothing darkens the crevices twice. Its strength is <span class="ui">Ambient occlusion</span> under <a href="#advanced">Advanced properties</a> → Relief in color.</td></tr>
     <tr><td>Brightness</td><td><span class="mono">±2 stops</span> Baked into the base color (From photo only).</td></tr>
     <tr><td>Saturation</td><td><span class="mono">±1</span></td></tr>
   </table></div>

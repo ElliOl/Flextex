@@ -73,6 +73,7 @@ fn window_size() -> [f32; 2] {
 ///   [--crop <px>]                         (tile crop size; default 1280, placed by auto crop)
 ///   [--coat-texture 0..1]                 (coat thickness: 0 = thick, smooth; 1 = thin, follows the relief)
 ///   [--coat-rough-spread -0.5..0.5]       (thin coat: crevice minus peak roughness, around the coat's own)
+///   [--ao-in-color] [--color-var 0..1]    (bake AO into the base color; the photo's color variation)
 /// Three or more photos = multi-light capture (fixed camera, light moved between shots).
 fn cli(args: &[String]) -> anyhow::Result<()> {
     use material::Kind;
@@ -91,6 +92,10 @@ fn cli(args: &[String]) -> anyhow::Result<()> {
     if let Some(c) = opt("--color") {
         let v = u32::from_str_radix(c.trim_start_matches('#'), 16)?;
         p.color = Some([(v >> 16) as u8, (v >> 8) as u8, v as u8]);
+    }
+    p.ao_in_color |= args.iter().any(|a| a == "--ao-in-color");
+    if let Some(v) = opt("--color-var") {
+        p.photo_color_var = v.parse::<f32>()?.clamp(0.0, 1.0);
     }
     if let Some(e) = opt("--elev") {
         p.ps_elev = e.parse()?;
