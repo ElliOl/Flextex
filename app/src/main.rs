@@ -42,12 +42,20 @@ fn main() -> eframe::Result {
     let opts = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Flextex")
+            .with_icon(app_icon())
             .with_inner_size(window_size())
             .with_min_inner_size([940.0, 640.0])
             .with_drag_and_drop(true),
         ..Default::default()
     };
     eframe::run_native("Flextex", opts, Box::new(|cc| Ok(Box::new(app::App::new(cc).with_autotest()))))
+}
+
+/// The window / dock icon (the same artwork as the .icns and .ico).
+fn app_icon() -> eframe::egui::IconData {
+    let img = image::load_from_memory(include_bytes!("../assets/icon.png")).expect("icon.png").into_rgba8();
+    let (width, height) = img.dimensions();
+    eframe::egui::IconData { rgba: img.into_raw(), width, height }
 }
 
 /// Window size: 1400 x 900, or FLEXTEX_WINDOW="<w>x<h>" (screenshots, tests).
