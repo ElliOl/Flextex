@@ -81,23 +81,28 @@ pub fn ghost_enabled(ui: &mut egui::Ui, enabled: bool, text: &str, tip: &str) ->
 
 /// The one primary action on screen: a solid accent button.
 pub fn primary(ui: &mut egui::Ui, enabled: bool, text: &str) -> egui::Response {
-    filled(ui, enabled, text, "", true)
+    filled(ui, enabled, text, "", true, 0.0)
 }
 
 /// Soft button: a light accent tint that deepens on hover and press. For actions in the panel.
 pub fn soft(ui: &mut egui::Ui, text: &str, tip: &str) -> egui::Response {
-    filled(ui, true, text, tip, false)
+    filled(ui, true, text, tip, false, 0.0)
 }
 
 pub fn soft_enabled(ui: &mut egui::Ui, enabled: bool, text: &str, tip: &str) -> egui::Response {
-    filled(ui, enabled, text, tip, false)
+    filled(ui, enabled, text, tip, false, 0.0)
 }
 
-fn filled(ui: &mut egui::Ui, enabled: bool, text: &str, tip: &str, solid: bool) -> egui::Response {
+/// Soft button at least `width` wide (text centred), e.g. two side by side across a panel.
+pub fn soft_wide(ui: &mut egui::Ui, width: f32, text: &str, tip: &str) -> egui::Response {
+    filled(ui, true, text, tip, false, width)
+}
+
+fn filled(ui: &mut egui::Ui, enabled: bool, text: &str, tip: &str, solid: bool, min_w: f32) -> egui::Response {
     let pal = theme::of(ui);
     let font = egui::TextStyle::Button.resolve(ui.style());
     let galley = ui.painter().layout_no_wrap(text.to_string(), font, pal.gray(12));
-    let size = Vec2::new(galley.size().x + 20.0, ui.spacing().interact_size.y);
+    let size = Vec2::new((galley.size().x + 20.0).max(min_w), ui.spacing().interact_size.y + 4.0);
     let (rect, mut resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
     let down = resp.is_pointer_button_down_on();
     let (fill, col) = match (enabled, solid) {
@@ -231,11 +236,11 @@ pub fn tool_menu(ui: &mut egui::Ui, icon: &str, on: bool, tip: &str, add: impl F
     let c = resp.rect.right_bottom() - Vec2::new(6.0, 6.0);
     ui.painter().add(egui::Shape::convex_polygon(vec![c + Vec2::new(3.0, -3.0), c + Vec2::new(3.0, 3.0), c + Vec2::new(-3.0, 3.0)],
         if on { pal.accent(11) } else { pal.gray(10) }, Stroke::NONE));
+    // a picking menu: narrow, and it closes once something is picked
     egui::Popup::menu(&resp)
-        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
         .gap(10.0)
         .show(|ui| {
-            ui.set_min_width(220.0);
+            ui.set_width(190.0);
             add(ui);
         });
 }
@@ -267,18 +272,67 @@ pub fn menu_item(ui: &mut egui::Ui, icon: &str, label: &str, on: bool) -> bool {
 
 // ------------------------------------------------------------------ changed dots
 
-/// Slot for a "changed" dot after a control's label. Always takes the same room, so a dot
-/// appearing never moves the row; the dot sits on the text line. Returns true when the dot is
-/// clicked (reset that value).
+/// Slot for a "changed" dot and a small ghost reset button after a control's label. Always takes
+/// the same room, so they appearing never moves the row; both sit on the text line. Returns true
+/// when either is clicked (reset that value).
 pub fn pip(ui: &mut egui::Ui, changed: bool) -> bool {
     let pal = theme::of(ui);
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(10.0, ui.spacing().interact_size.y), if changed { Sense::click() } else { Sense::hover() });
+    let h = ui.spacing().interact_size.y;
+    let (dot, dresp) = ui.allocate_exact_size(Vec2::new(10.0, h), if changed { Sense::click() } else { Sense::hover() });
+    let (btn, bresp) = ui.allocate_exact_size(Vec2::new(20.0, h), if changed { Sense::click() } else { Sense::hover() });
     if !changed {
         return false;
     }
-    let r = if resp.hovered() { 3.5 } else { 3.0 };
-    ui.painter().circle_filled(rect.center(), r, pal.changed);
-    resp.on_hover_text("Changed from the default. Click to reset.").clicked()
+    ui.painter().circle_filled(dot.center(), 3.0, pal.changed);
+    if bresp.hovered() {
+        ui.painter().rect_filled(btn.shrink2(Vec2::new(0.0, 2.0)), 5.0, pal.gray(4));
+    }
+    ui.painter().text(btn.center(), Align2::CENTER_CENTER, crate::icons::ROTATE_CCW, FontId::proportional(12.0),
+        if bresp.hovered() { pal.gray(12) } else { pal.gray(10) });
+    let d = dresp.on_hover_text("Changed from the default. Click to reset.").clicked();
+    let b = bresp.on_hover_text("Reset to the default").clicked();
+    d || b
+}
+
+/// A two-way slider from the middle: `-max..max`, a tick at 0, the fill running from the middle
+/// to the handle, a word at each end. Then the label and the changed dot. Returns true when changed.
+#[allow(clippy::too_many_arguments)]
+pub fn balance(ui: &mut egui::Ui, v: &mut f32, max: f32, left: &str, right: &str, label: &str, tip: &str, default: f32) -> bool {
+    let pal = theme::of(ui);
+    ui.horizontal(|ui| {
+        let mut ch = false;
+        let small = FontId::proportional(11.5);
+        ui.label(egui::RichText::new(left).font(small.clone()).color(pal.gray(10)));
+        let size = Vec2::new(ui.spacing().slider_width, ui.spacing().interact_size.y);
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        let track = rect.shrink2(Vec2::new(7.0, 0.0));
+        if let Some(pos) = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked()) {
+            let t = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
+            *v = ((t * 2.0 - 1.0) * max * 100.0).round() / 100.0;
+            ch = true;
+        }
+        let p = ui.painter();
+        let cy = rect.center().y;
+        let rail = Rect::from_min_max(Pos2::new(track.left(), cy - 2.5), Pos2::new(track.right(), cy + 2.5));
+        p.rect_filled(rail, 2.5, pal.gray(4));
+        let x = track.center().x + (*v / max).clamp(-1.0, 1.0) * track.width() / 2.0;
+        let fill = Rect::from_min_max(Pos2::new(x.min(track.center().x), cy - 2.5), Pos2::new(x.max(track.center().x), cy + 2.5));
+        p.rect_filled(fill, 2.5, pal.accent(8));
+        p.vline(track.center().x, (cy - 6.0)..=(cy + 6.0), Stroke::new(1.0, pal.gray(8)));
+        let w = ui.style().interact(&resp);
+        p.circle(Pos2::new(x, cy), size.y * 0.32, w.bg_fill, Stroke::new(1.5, pal.gray(11)));
+        ui.label(egui::RichText::new(right).font(small).color(pal.gray(10)));
+        let lr = ui.label(label);
+        if !tip.is_empty() {
+            resp.on_hover_text(tip);
+            lr.on_hover_text(tip);
+        }
+        if pip(ui, (*v - default).abs() > 1e-4) {
+            *v = default;
+            ch = true;
+        }
+        ch
+    }).inner
 }
 
 /// A slider row: track, value, label, then the changed dot (click it to go back to `default`).
@@ -300,7 +354,8 @@ pub fn slider(ui: &mut egui::Ui, v: &mut f32, range: std::ops::RangeInclusive<f3
         let _ = lr;
         let mut ch = r.changed();
         if let Some(d) = default {
-            let off = (*v - d).abs() > 1e-4 * d.abs().max(1.0);
+            // log ranges get a looser match (their values come from scaling, not typing)
+            let off = (*v - d).abs() > if log { 1e-3 } else { 1e-4 } * d.abs().max(1.0);
             if pip(ui, off) {
                 *v = d;
                 ch = true;

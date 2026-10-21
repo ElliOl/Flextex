@@ -42,12 +42,19 @@ fn main() -> eframe::Result {
     let opts = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Flextex")
-            .with_inner_size([1400.0, 900.0])
+            .with_inner_size(window_size())
             .with_min_inner_size([900.0, 600.0])
             .with_drag_and_drop(true),
         ..Default::default()
     };
     eframe::run_native("Flextex", opts, Box::new(|cc| Ok(Box::new(app::App::new(cc).with_autotest()))))
+}
+
+/// Window size: 1400 x 900, or FLEXTEX_WINDOW="<w>x<h>" (screenshots, tests).
+fn window_size() -> [f32; 2] {
+    std::env::var("FLEXTEX_WINDOW").ok()
+        .and_then(|v| v.split_once('x').and_then(|(w, h)| Some([w.trim().parse().ok()?, h.trim().parse().ok()?])))
+        .unwrap_or([1400.0, 900.0])
 }
 
 /// Headless: flextex --cli <photo> [<photo2> <photo3> ...] <out_dir> [--kind leather] [--color 9CAF88]

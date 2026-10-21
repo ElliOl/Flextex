@@ -284,17 +284,17 @@ pub fn classify(f: Features) -> Guess {
     let flecks = ramp(f.kurt, 1.5, 5.0);
     let mut scores: Vec<(Kind, f32, String)> = vec![
         (Kind::Wood, dir_color * (0.5 + 0.5 * dir_fine) * (0.6 + 0.4 * warm) * (1.0 - lattice),
-         format!("one grain direction (coherence {:.2}) that the colour follows", f.coh_color)),
+         format!("one grain direction (coherence {:.2}) that the color follows", f.coh_color)),
         (Kind::Fabric, lattice * (1.0 - 0.5 * dir_color),
          format!("a woven lattice (repeats in two directions, peak {:.0} x)", f.peak2)),
         (Kind::Metal, grey * ramp(f.glints, 0.002, 0.02) * (1.0 - lattice),
-         format!("no colour and bright glints ({:.1}% of pixels)", f.glints * 100.0)),
+         format!("no color and bright glints ({:.1}% of pixels)", f.glints * 100.0)),
         (Kind::Stone, iso * flecks * (1.0 - lattice),
          format!("isotropic flecks (heavy-tailed tone, kurtosis {:.1})", f.kurt)),
         // moulded plastic stipple has a flat (negative-kurtosis) tone distribution; pebbled leather doesn't
         (Kind::Leather, iso * (1.0 - lattice) * (1.0 - ramp(f.color_var, 0.15, 0.4)) * (1.0 - flecks)
             * (1.0 - 0.6 * ramp(-f.kurt, 0.3, 1.0)),
-         "an isotropic pebbled grain with even colour".into()),
+         "an isotropic pebbled grain with even color".into()),
     ];
     scores.sort_by(|a, b| b.1.total_cmp(&a.1));
     let (kind, best, why) = scores[0].clone();

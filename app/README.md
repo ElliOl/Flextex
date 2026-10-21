@@ -32,7 +32,7 @@ rubber, paint, powdercoat, carpaint, anodized, metal, chrome, clear, translucent
 ## Workflow
 
 1. **Open or drop a photo.** A short setup asks what the material is (pre-selected when the photo makes it clear),
-   where its colour comes from, and how big it is. The size is given as the real width of the crop square (start
+   where its color comes from, and how big it is. The size is given as the real width of the crop square (start
    value from the type's typical grain); a ruler in the photo makes it exact. Resizing or turning the square keeps
    the scale.
 2. **The material type sets every default.** That covers roughness range, relief depth, metalness, coat, transmission
@@ -41,9 +41,9 @@ rubber, paint, powdercoat, carpaint, anodized, metal, chrome, clear, translucent
    *Subsurface* for translucent); everything else is under *Advanced*. A muted red dot marks every setting that
    differs from its default, and every section containing one; click a setting's dot to reset it. Changing the type
    takes its defaults right away until you've tuned something; after that *Reset* loads them.
-3. **Get the colour right.** *From photo* keeps all of its colours (terrazzo, wood, prints): use *White point* and
-   click something white or grey on the photo to remove a colour cast, then *Colour variation*, *Brightness* and
-   *Saturation*. *More colour* has contrast, levels, per-hue ranges, recolour, blur and sharpen. *Known colour*
+3. **Get the color right.** *From photo* keeps all of its colors (terrazzo, wood, prints): use *White point* and
+   click something white or gray on the photo to remove a color cast, then *Color variation*, *Brightness* and
+   *Saturation*. *More color* has contrast, levels, per-hue ranges, recolor, blur and sharpen. *Known color*
    instead locks the average to a hex value from a swatch or spec sheet, keeping the photo's variation around it.
 4. **Tweak and watch the preview.** The tool island along the top holds file, undo, the three views (Preview,
    Photo & crop, Maps) and each view's own tools: ball / cube, object size, lighting and levels, floor and ruler on
@@ -75,9 +75,9 @@ default (tick *include displacement* to add it). *Depth (mm)* drives the normal 
 |---|---|---|
 | **Seamless tile** | The crop itself, edges blended (*Seam blend* 2–75 % of the crop) | Most faithful up close; small parts |
 | **Large, from photo patches** | One big texture quilted from the photo along hidden seams | Big surfaces where real detail matters |
-| **Procedural, from photo statistics** | Generated to match the photo's spectrum, depth distribution and colour; exactly periodic | No seams or patches at any size; very even surfaces |
+| **Procedural, from photo statistics** | Generated to match the photo's spectrum, depth distribution and color; exactly periodic | No seams or patches at any size; very even surfaces |
 
-Procedural uses random-phase synthesis with one noise field shared by height, tone and colour (so grooves stay as dark
+Procedural uses random-phase synthesis with one noise field shared by height, tone and color (so grooves stay as dark
 as in the photo), then matches the height histogram (*Groove sharpness*; *Grain* / *Fleck sharpness* for wood and
 stone). It keeps grain size and depth but not individual cells or occasional creases, so it reads slightly softer than
 the photo. CLI: `--procedural 300`.
@@ -90,17 +90,17 @@ add *Cell strength*; a woven lattice adds *Weave regularity* and *Mottling* (hea
 
 ### Large, from photo patches
 
-A small tile repeats every few centimetres, which shows on big surfaces. This mode grows one
+A small tile repeats every few centimeters, which shows on big surfaces. This mode grows one
 texture covering a real area (e.g. 300 mm for a seat panel) from patches of the photo, so nothing repeats inside it.
 
-- It works on the recovered surface (height, tone, colour) before the maps are made, so normal, roughness, AO, height
-  and base colour all line up.
+- It works on the recovered surface (height, tone, color) before the maps are made, so normal, roughness, AO, height
+  and base color all line up.
 - Patches are matched on their overlaps and joined along minimum-error seams (image quilting), then the edges are
   wrapped the same way, so the big texture still tiles seamlessly if an object is larger than its coverage.
 - **Variation** picks a different arrangement. **Allow 180° turns** adds variety; turn it off for directional
   materials (wood, weaves, brushed metal). **Source area** sets how much of the photo around the crop is used.
 - Exports go up to 8192 px. The panel shows the photo's detail (mm per pixel) against the export's, so you can pick
-  a size that keeps the grain sharp without wasting space. Everything downstream (colour adjust, export formats) is
+  a size that keeps the grain sharp without wasting space. Everything downstream (color adjust, export formats) is
   unchanged; the exported size is the coverage.
 - CLI: `--unique 300 --seed 2 --res 4096`.
 
@@ -110,8 +110,8 @@ perforations) are better as tiles.
 ## Multi-light capture (photometric stereo)
 
 A single photo only shows slopes along its light, so detail across the light has to be guessed. With 3–6 photos of the
-same spot, each lit from a different side, Flextex measures the surface instead: true normals, the colour without
-shading, and the depth of the relief in millimetres. Use **Open multiple photos…** (or drop several files at once).
+same spot, each lit from a different side, Flextex measures the surface instead: true normals, the color without
+shading, and the depth of the relief in millimeters. Use **Open multiple photos…** (or drop several files at once).
 
 **How to shoot it**
 
@@ -120,7 +120,7 @@ shading, and the depth of the relief in millimetres. Use **Open multiple photos�
    Lock focus and exposure (long-press on the screen on iPhone / Android) so all shots match. Alignment absorbs a few
    pixels of jitter, but only with 4+ photos and only shifts, not rotation or zoom.
 2. **One light, in a dark room.** Switch off the room lights and close the blinds. Use one small lamp: a phone torch,
-   a desk lamp or an LED panel. Its colour doesn't matter (Pick white point or a known colour corrects it later), but it
+   a desk lamp or an LED panel. Its color doesn't matter (Pick white point or a known color corrects it later), but it
    must be the same lamp for every shot.
 3. **Move only the light.** Put the lamp about 1 m from the sample, at roughly 45° height (as high as it is far
    away), and take one shot from each side: right, bottom, left, top. Four shots 90° apart is the standard set.
@@ -136,7 +136,7 @@ shading, and the depth of the relief in millimetres. Use **Open multiple photos�
 - The **Lights** panel lists each photo with a thumbnail, the detected direction (*from* angle, 0° = from the right,
   90° = from the bottom of the photo) and lamp height, and the alignment shift. Tick *Override* to type the direction
   yourself if a detection looks wrong. The *Photo & crop* tab draws one numbered arrow per light.
-- The **PHOTOMETRIC · fit x%** badge is how far the photos are from "one colour + one surface tilt per pixel"
+- The **PHOTOMETRIC · fit x%** badge is how far the photos are from "one color + one surface tilt per pixel"
   (relative RMS). Under ~6% (green) is a good capture. Higher means a light direction is off, the camera moved, or
   the surface is glossy. With exactly 3 photos the fit is always exact, so there is nothing to check: shoot a 4th.
 - **Depth** starts at the measured relief (6σ in mm). It depends on your scale setting and on the lamp height. The
@@ -158,11 +158,11 @@ path is unchanged.
 - `material.rs`: material types and OpenPBR-style properties.
 - `synth.rs`: large textures: quilting with min-cut seams and wrap-around edges, and procedural random-phase
   synthesis with histogram matching.
-- `icons.rs`: Lucide icon glyphs (bundled font `assets/lucide.ttf`, ISC licence in `assets/LUCIDE_LICENSE`). No emoji
+- `icons.rs`: Lucide icon glyphs (bundled font `assets/lucide.ttf`, ISC license in `assets/LUCIDE_LICENSE`). No emoji
   fonts are loaded.
-- `grade.rs`: base-colour adjustments (levels, contrast, hue/saturation, 8-band HSL, colorize, blur, sharpen).
+- `grade.rs`: base-color adjustments (levels, contrast, hue/saturation, 8-band HSL, colorize, blur, sharpen).
 - `app/panel.rs`: the side panel (per-type settings, Advanced, sections that follow the active tab).
-- `theme.rs`: the colour system (Radix Gray, a sage accent, light and dark). `widgets.rs`: segmented controls,
+- `theme.rs`: the color system (Radix Gray, a sage accent, light and dark). `widgets.rs`: segmented controls,
   soft / ghost / primary buttons, sections, the tool island, changed dots.
 - `preview.rs`: analytic ray tracer for the viewport: sphere or hovering cube, 6 light rigs with soft shadows, 6 floors
   (incl. reflective), scale ruler; GGX, coat, transmission, subsurface glow, sheen, emission, mipmaps.

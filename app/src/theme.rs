@@ -129,6 +129,18 @@ pub fn surface(dark: bool) -> Color32 {
 pub fn install(ctx: &egui::Context) {
     ctx.set_visuals_of(Theme::Dark, visuals(true));
     ctx.set_visuals_of(Theme::Light, visuals(false));
+    // thin floating scrollbars in the grays (egui's foreground option paints them in the text
+    // colour, which shows as a big white bar); they widen only a little on hover
+    ctx.all_styles_mut(|s| {
+        let sc = &mut s.spacing.scroll;
+        *sc = egui::style::ScrollStyle::floating();
+        sc.bar_width = 6.0;
+        sc.floating_width = 3.0;
+        sc.floating_allocated_width = 0.0;
+        sc.foreground_color = false;
+        sc.bar_inner_margin = 2.0;
+        sc.bar_outer_margin = 2.0;
+    });
     match std::env::var("FLEXTEX_THEME").as_deref() {
         Ok("light") => ctx.set_theme(egui::ThemePreference::Light),
         Ok("dark") => ctx.set_theme(egui::ThemePreference::Dark),

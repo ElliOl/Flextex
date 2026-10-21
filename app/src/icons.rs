@@ -1,7 +1,6 @@
-//! Lucide icon glyphs (lucide-static 1.52.0, ISC licence: assets/LUCIDE_LICENSE).
+//! Lucide icon glyphs (lucide-static 1.60.0, ISC licence: assets/LUCIDE_LICENSE).
 //! The font is registered as a fallback, so these can be put straight into label text.
 
-pub const FOLDER_OPEN: &str = "\u{e247}";
 pub const IMAGES: &str = "\u{e5c4}";
 pub const UNDO_2: &str = "\u{e2a1}";
 pub const REDO_2: &str = "\u{e2a0}";
@@ -19,17 +18,25 @@ pub const ZOOM_OUT: &str = "\u{e1b7}";
 pub const SCAN: &str = "\u{e257}";
 pub const SUN: &str = "\u{e178}";
 pub const MOON: &str = "\u{e11e}";
-pub const MONITOR: &str = "\u{e11d}";
 pub const CIRCLE: &str = "\u{e076}";
 pub const BOX: &str = "\u{e061}";
 pub const RULER: &str = "\u{e14b}";
 pub const PIPETTE: &str = "\u{e13b}";
 pub const CHEVRON_DOWN: &str = "\u{e06d}";
 pub const CHEVRON_RIGHT: &str = "\u{e06f}";
-pub const ORBIT: &str = "\u{e3e7}";
 pub const IMAGE: &str = "\u{e0f6}";
 pub const LAYOUT_GRID: &str = "\u{e0ff}";
 pub const CROP: &str = "\u{e0ab}";
 pub const SQUARE: &str = "\u{e167}";
-pub const SUN_MEDIUM: &str = "\u{e2b1}";
-pub const SCALING: &str = "\u{e2ec}";
+pub const CAMERA: &str = "\u{e064}";
+pub const LENS: &str = "\u{e79c}";
+pub const MOVE_DIAGONAL: &str = "\u{e1c4}";
+pub const LAMP_DESK: &str = "\u{e2da}";
+pub const SPOTLIGHT: &str = "\u{e682}";
+pub const CLOUD_SUN: &str = "\u{e216}";
+pub const CONE: &str = "\u{e523}";
+pub const SUN_DIM: &str = "\u{e299}";
+pub const FLASHLIGHT: &str = "\u{e0d3}";
+pub const APERTURE: &str = "\u{e040}";
+pub const LIGHTBULB: &str = "\u{e1c2}";
+pub const TENT_TREE: &str = "\u{e53b}";

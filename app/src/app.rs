@@ -104,6 +104,10 @@ pub struct App {
     kind_user_set: bool,
     /// tab the side panel last saw, to open/close the sections that belong to a tab
     panel_tab: Tab,
+    /// window wide enough to show the preview and the photo & crop side by side
+    wide: bool,
+    /// which preview level the tool island's slider sets: 0 exposure, 1 lights, 2 environment
+    level: usize,
     /// next click on the photo sets the white point
     picking_wb: bool,
     /// export resolution was last set for a large (synthesized) texture
@@ -112,6 +116,10 @@ pub struct App {
     scale_seeded: bool,
     /// crop width the crop-width scale (`crop_mm`) refers to, in photo px (0 = not yet known)
     scale_full: usize,
+    /// mm per photo px the scale started from (the type's grain estimate), for its reset
+    scale_seed_mm: f32,
+    /// crop size the photo opened with, for its reset
+    crop_default: usize,
     /// the crop rotation is being adjusted: draw alignment guides in the crop
     rot_active: bool,
     /// hex colour field while it's being typed
@@ -168,7 +176,7 @@ impl App {
             shots: vec![], pending_multi: vec![], ps_depth_applied: false, grid_checked: false, kind_applied: Kind::Leather, hsl_mode: 1, focus_grade: false, focus_repeat: false, focus_advanced: false, flat_tex: None, flat_view: None, flat_sw_w: 0.0, flat_dirty: false, flat_edges: true,
             last_render_req: std::time::Instant::now(), last_render_recv: std::time::Instant::now(),
             history: vec![], hist_idx: 0, guess: None, kind_user_set: false,
-            panel_tab: Tab::Preview, picking_wb: false, res_synth: false, scale_seeded: false, scale_full: 0, rot_active: false, hex_buf: String::new(),
+            panel_tab: Tab::Preview, wide: false, level: 0, picking_wb: false, res_synth: false, scale_seeded: false, scale_full: 0, scale_seed_mm: 0.0, crop_default: 0, rot_active: false, hex_buf: String::new(),
         }
     }
 
@@ -288,7 +296,7 @@ impl App {
                 note += &format!("type->Wood keeps depth: {} ({d0:.4} -> {:.4}); stale hint: {}",
                     self.m.depth_mm == d0, self.m.depth_mm, self.kind != self.kind_applied);
                 self.reset_material();
-                note += &format!("; after Reset depth {:.4}, rough peak {:.2}, colour kept {:?}",
+                note += &format!("; after Reset depth {:.4}, rough peak {:.2}, color kept {:?}",
                     self.m.depth_mm, self.p.rough_peak, self.p.color);
                 self.commit_history(ctx);
                 self.undo();
@@ -428,8 +436,8 @@ impl App {
             }
             2 => {
                 shot("s2_procedural_fit.png");
-                let _ = std::fs::write(out.join("grid_check.txt"), format!("crop angle {:.2}, grid now {:?}, status {}\n",
-                    self.p.crop_angle, self.info.grid, self.status));
+                let _ = std::fs::write(out.join("grid_check.txt"), format!("crop angle {:.2}, grid now {:?}, status {}\ncrop width {:.2} mm, its default {:.2} mm, scale {:?}\n",
+                    self.p.crop_angle, self.info.grid, self.status, self.p.crop_mm, self.scale_seed_mm * self.scale_full as f32, self.p.scale_mode));
             }
             3 => self.flat_view = Some((6.0, Vec2::ZERO)),
             4 => shot("s3_procedural_6x6.png"),
@@ -659,6 +667,7 @@ impl App {
                     self.p.crop_x = crop.0;
                     self.p.crop_y = crop.1;
                     self.p.crop = self.p.crop.min(w.min(h) * 5 / 6);
+                    self.crop_default = self.p.crop;
                     self.status = format!("Loaded {w}×{h}. Processing…");
                     self.request_process();
                     self.reset_history();
@@ -688,8 +697,12 @@ impl App {
                     if !self.scale_seeded {
                         self.scale_seeded = true;
                         let i = &self.info;
-                        if self.p.scale_mode == ScaleMode::GrainSize && i.t > 0 && i.tile_mm > 0.0 {
-                            self.p.crop_mm = i.tile_mm * i.crop_px as f32 / i.t as f32;
+                        // (mm per photo px holds in every mode; the map's tile is the whole texture
+                        // when it's synthesized)
+                        if self.p.scale_mode == ScaleMode::GrainSize && i.mm_per_src_px > 0.0 {
+                            let full = self.photo.as_ref().map(|ph| crate::pipeline::crop_geom(ph.w, ph.h, &self.p).2).unwrap_or(i.crop_px);
+                            self.p.crop_mm = i.mm_per_src_px * full as f32;
+                            self.scale_seed_mm = i.mm_per_src_px;
                             self.p.scale_mode = ScaleMode::CropWidth;
                             if self.history.len() == 1 {
                                 self.reset_history();
@@ -815,7 +828,7 @@ fn map_textures(ctx: &egui::Context, m: &Maps, props: &Props) -> Vec<(&'static s
     };
     let h8: Vec<u8> = t.height.as_raw().iter().flat_map(|&v| { let b = (v >> 8) as u8; [b, b, b] }).collect();
     vec![
-        ("Base colour", ctx.load_texture("m_base", ColorImage::from_rgb([n, n], t.basecolor.as_raw()), TextureOptions::LINEAR)),
+        ("Base color", ctx.load_texture("m_base", ColorImage::from_rgb([n, n], t.basecolor.as_raw()), TextureOptions::LINEAR)),
         ("Normal (OpenGL)", ctx.load_texture("m_nrm", ColorImage::from_rgb([n, n], t.normal_gl.as_raw()), TextureOptions::LINEAR)),
         ("Roughness", ctx.load_texture("m_rough", gray(&t.roughness), TextureOptions::LINEAR)),
         ("Height", ctx.load_texture("m_h", ColorImage::from_rgb([n, n], &h8), TextureOptions::LINEAR)),
@@ -842,21 +855,17 @@ impl eframe::App for App {
         let mut render = false;
 
         // a floating tool island along the top, settings down the left, the view in the middle
-        // the top strip only makes room: the island floats centred over it, sized to its tools
+        // the top strip only makes room: the island floats over it, centred on the view
         egui::Panel::top("top").show_separator_line(false).exact_size(54.0)
             .frame(egui::Frame::side_top_panel(ui.style()))
             .show(ui, |_| {});
         self.info_islands(&ctx);
-        egui::Area::new(egui::Id::unique("tool_island")).anchor(egui::Align2::CENTER_TOP, [0.0, 8.0]).order(egui::Order::Foreground)
-            .show(&ctx, |ui| {
-                let (p, r) = self.tool_island(ui, &ctx);
-                process |= p;
-                render |= r;
-            });
 
         egui::Panel::left("controls").resizable(true).default_size(360.0)
             .frame(egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin { left: 12, right: 10, top: 4, bottom: 12 }))
             .show(ui, |ui| {
+                self.open_buttons(ui);
+                ui.add_space(4.0);
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     let (p, r) = self.controls(ui);
                     process |= p;
@@ -864,10 +873,23 @@ impl eframe::App for App {
                 });
             });
 
-        egui::CentralPanel::default()
-            .frame(egui::Frame::central_panel(ui.style()).inner_margin(egui::Margin { left: 10, right: 12, top: 4, bottom: 12 }))
+        let central = egui::CentralPanel::default()
+            .frame(egui::Frame::central_panel(ui.style()).inner_margin(egui::Margin { left: 12, right: 12, top: 4, bottom: 12 }))
             .show(ui, |ui| {
+                let r = ui.available_rect_before_wrap();
+                // wide enough: the preview and the photo & crop side by side (never one without the other)
+                self.wide = self.tab != Tab::Maps && self.photo.is_some() && r.width() >= r.height() * 1.75;
                 match self.tab {
+                    Tab::Maps => self.maps_ui(ui),
+                    _ if self.wide => {
+                        let side = r.height().min(r.width() * 0.5);
+                        let vr = Rect::from_min_size(r.min, Vec2::splat(side));
+                        let pr_ = Rect::from_min_max(Pos2::new(vr.right() + 14.0, r.top()), r.max);
+                        let (p, rr) = ui.scope_builder(egui::UiBuilder::new().max_rect(vr), |ui| self.preview_ui(ui)).inner;
+                        process |= p;
+                        render |= rr;
+                        process |= ui.scope_builder(egui::UiBuilder::new().max_rect(pr_), |ui| self.photo_ui(ui)).inner;
+                    }
                     Tab::Preview => {
                         let (p, r) = self.preview_ui(ui);
                         process |= p;
@@ -876,8 +898,16 @@ impl eframe::App for App {
                     Tab::Photo => {
                         process |= self.photo_ui(ui);
                     }
-                    Tab::Maps => self.maps_ui(ui),
                 }
+            });
+        // the tool island, centred over the view (between the side panel and the window's edge)
+        let cx = central.response.rect.center().x;
+        egui::Area::new(egui::Id::unique("tool_island")).pivot(egui::Align2::CENTER_TOP).fixed_pos(Pos2::new(cx, 8.0))
+            .order(egui::Order::Foreground)
+            .show(&ctx, |ui| {
+                let (p, r) = self.tool_island(ui, &ctx);
+                process |= p;
+                render |= r;
             });
 
         if self.setup_open {
@@ -904,20 +934,15 @@ impl eframe::App for App {
 }
 
 impl App {
-    /// The tool island: file, history, views, the current view's tools, theme. Icon tools in
-    /// groups; tools with options open a labelled menu. Returns (reprocess, re-render).
+    /// The tool island: history, views, each shown view's tools, theme. Icon tools in groups;
+    /// tools with options open a labelled menu that closes on a pick. Returns (reprocess, re-render).
     fn tool_island(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) -> (bool, bool) {
         let mut rr = false;
+        let show_preview = self.tab == Tab::Preview || (self.wide && self.tab == Tab::Photo);
+        let show_photo = self.tab == Tab::Photo || (self.wide && self.tab == Tab::Preview);
         widgets::island(ui, |ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
-            if widgets::tool(ui, icons::FOLDER_OPEN, false, true, "Open photo… (or drop one on the window)").clicked() {
-                self.open_dialog();
-            }
-            if widgets::tool(ui, icons::IMAGES, false, true,
-                "Open a multi-light capture: 3–6 photos of the same spot from a tripod, the light moved to a different side for each. Measures true normals and colour.").clicked() {
-                self.open_multi_dialog();
-            }
-            widgets::divider(ui);
+            ui.spacing_mut().slider_width = 84.0;
             let cmd = if cfg!(target_os = "macos") { "Cmd+" } else { "Ctrl+" };
             if widgets::tool(ui, icons::UNDO_2, false, self.can_undo(), &format!("Undo ({cmd}Z)")).clicked() {
                 self.undo();
@@ -927,106 +952,123 @@ impl App {
                 self.redo();
             }
             widgets::divider(ui);
-            for (tab, icon, tip) in [(Tab::Preview, icons::ORBIT, "Preview"), (Tab::Photo, icons::IMAGE, "Photo & crop"), (Tab::Maps, icons::LAYOUT_GRID, "Maps")] {
-                if widgets::tool(ui, icon, self.tab == tab, true, tip).clicked() && self.tab != tab {
+            for (tab, icon, tip, on) in [(Tab::Preview, icons::LENS, "Preview", show_preview), (Tab::Photo, icons::IMAGE, "Photo & crop", show_photo),
+                                         (Tab::Maps, icons::LAYOUT_GRID, "Maps", self.tab == Tab::Maps)] {
+                if widgets::tool(ui, icon, on, true, tip).clicked() && self.tab != tab {
                     self.tab = tab;
                     self.map_texs_dirty |= tab == Tab::Maps;
                 }
             }
-            // the current view's own tools
-            match self.tab {
-                Tab::Preview => {
-                    widgets::divider(ui);
-                    for (shape, icon, tip) in [(Shape::Sphere, icons::CIRCLE, "Ball"), (Shape::Cube, icons::BOX, "Cube")] {
-                        if widgets::tool(ui, icon, self.view.shape == shape, true, tip).clicked() {
-                            self.view.shape = shape;
+            if show_preview {
+                widgets::divider(ui);
+                for (shape, icon, tip) in [(Shape::Sphere, icons::CIRCLE, "Ball"), (Shape::Cube, icons::BOX, "Cube")] {
+                    if widgets::tool(ui, icon, self.view.shape == shape, true, tip).clicked() {
+                        self.view.shape = shape;
+                        rr = true;
+                    }
+                }
+                let tip = if self.view.shape == Shape::Sphere { "Ball diameter (preview only)" } else { "Cube edge (preview only)" };
+                ui.label(egui::RichText::new(icons::MOVE_DIAGONAL).size(16.0).color(crate::theme::of(ui).gray(11))).on_hover_text(tip);
+                rr |= widgets::slider(ui, &mut self.view.object_mm, 5.0..=1000.0, "mm", tip, Some(View::default().object_mm), true, Some(0));
+                widgets::divider(ui);
+                widgets::tool_menu(ui, lighting_icon(self.view.lighting), false, "Lighting. Drag on the preview to move the key light; near the edge puts it behind the object.", |ui| {
+                    widgets::menu_title(ui, "Lighting");
+                    for l in Lighting::ALL {
+                        if widgets::menu_item(ui, lighting_icon(l), l.label(), self.view.lighting == l) {
+                            self.view.lighting = l;
                             rr = true;
                         }
                     }
-                    widgets::tool_menu(ui, icons::SCALING, false, "Object size (preview only)", |ui| {
-                        widgets::menu_title(ui, if self.view.shape == Shape::Sphere { "Ball diameter" } else { "Cube edge" });
-                        rr |= ui.add(egui::Slider::new(&mut self.view.object_mm, 5.0..=1000.0).logarithmic(true).max_decimals(0).text("mm")).changed();
-                    });
-                    widgets::divider(ui);
-                    widgets::tool_menu(ui, icons::SUN_MEDIUM, false, "Lighting. Drag on the preview to move the key light; past the faint ring puts it behind the object.", |ui| {
-                        widgets::menu_title(ui, "Lighting");
-                        for l in Lighting::ALL {
-                            if widgets::menu_item(ui, "", l.label(), self.view.lighting == l) {
-                                self.view.lighting = l;
-                                rr = true;
-                            }
+                });
+                widgets::tool_menu(ui, icons::SQUARE, false, "Floor", |ui| {
+                    widgets::menu_title(ui, "Floor");
+                    for f in Floor::ALL {
+                        if widgets::menu_item(ui, "", f.label(), self.view.floor == f) {
+                            self.view.floor = f;
+                            rr = true;
                         }
-                        ui.add_space(6.0);
-                        widgets::menu_title(ui, "Levels");
-                        rr |= ui.add(egui::Slider::new(&mut self.view.exposure, 0.2..=4.0).logarithmic(true).text("Exposure")).changed();
-                        rr |= ui.add(egui::Slider::new(&mut self.view.light_intensity, 0.1..=4.0).logarithmic(true).text("Lights")).changed();
-                        rr |= ui.add(egui::Slider::new(&mut self.view.env_intensity, 0.0..=4.0).text("Environment")).changed();
-                    });
-                    widgets::tool_menu(ui, icons::SQUARE, false, "Floor", |ui| {
-                        widgets::menu_title(ui, "Floor");
-                        for f in Floor::ALL {
-                            if widgets::menu_item(ui, "", f.label(), self.view.floor == f) {
-                                self.view.floor = f;
-                                rr = true;
-                            }
+                    }
+                });
+                // levels: pick which one, its slider stays in the island
+                const LEVELS: [(&str, &str); 3] = [(icons::APERTURE, "Exposure"), (icons::LIGHTBULB, "Lights"), (icons::TENT_TREE, "Environment")];
+                let (icon, name) = LEVELS[self.level];
+                widgets::tool_menu(ui, icon, false, &format!("Level: {name} (preview only). Pick which level the slider sets."), |ui| {
+                    widgets::menu_title(ui, "Level");
+                    for (i, (ic, nm)) in LEVELS.iter().enumerate() {
+                        if widgets::menu_item(ui, ic, nm, self.level == i) {
+                            self.level = i;
                         }
-                    });
-                    rr |= widgets::tool(ui, icons::RULER, self.view.ruler, true, "Ruler").clicked() && { self.view.ruler = !self.view.ruler; true };
+                    }
+                });
+                let d = View::default();
+                rr |= match self.level {
+                    0 => widgets::slider(ui, &mut self.view.exposure, 0.2..=4.0, "", "Exposure", Some(d.exposure), true, Some(2)),
+                    1 => widgets::slider(ui, &mut self.view.light_intensity, 0.1..=4.0, "", "Lights", Some(d.light_intensity), true, Some(2)),
+                    _ => widgets::slider(ui, &mut self.view.env_intensity, 0.0..=4.0, "", "Environment", Some(d.env_intensity), false, Some(2)),
+                };
+                if widgets::tool(ui, icons::RULER, self.view.ruler, true, "Ruler").clicked() {
+                    self.view.ruler = !self.view.ruler;
                 }
-                Tab::Photo => {
-                    widgets::divider(ui);
-                    if widgets::tool(ui, icons::CROP, false, self.photo.is_some(),
-                        "Auto crop: the sharpest, most evenly lit square. Drag the square to move it, a corner to resize it.").clicked() {
-                        self.worker.send(Req::AutoCrop { full: self.p.full_crop() });
-                    }
-                    if widgets::tool(ui, icons::GRID_2X2, self.flat_edges, true, "Grid lines where the texture repeats, on the tiling preview").clicked() {
-                        self.flat_edges = !self.flat_edges;
-                    }
-                    if self.p.color.is_none() && widgets::tool(ui, icons::PIPETTE, self.picking_wb, true,
-                        "White point: click something on the photo that should be white or grey").clicked() {
-                        self.picking_wb = !self.picking_wb;
+            }
+            if show_photo {
+                widgets::divider(ui);
+                if widgets::tool(ui, icons::CROP, false, self.photo.is_some(),
+                    "Auto crop: the sharpest, most evenly lit square. Drag the square to move it, a corner to resize it.").clicked() {
+                    self.worker.send(Req::AutoCrop { full: self.p.full_crop() });
+                }
+                if widgets::tool(ui, icons::GRID_2X2, self.flat_edges, true, "Grid lines where the texture repeats, on the tiling preview").clicked() {
+                    self.flat_edges = !self.flat_edges;
+                }
+                if self.p.color.is_none() && widgets::tool(ui, icons::PIPETTE, self.picking_wb, true,
+                    "White point: click something on the photo that should be white or gray").clicked() {
+                    self.picking_wb = !self.picking_wb;
+                    if self.picking_wb && !self.wide {
+                        self.tab = Tab::Photo;
                     }
                 }
-                Tab::Maps => {}
             }
             widgets::divider(ui);
-            let pref = ctx.options(|o| o.theme_preference);
-            let icon = match pref { egui::ThemePreference::Light => icons::SUN, egui::ThemePreference::Dark => icons::MOON, _ => icons::MONITOR };
-            widgets::tool_menu(ui, icon, false, "Theme", |ui| {
-                widgets::menu_title(ui, "Theme");
-                for (p, icon, label) in [(egui::ThemePreference::System, icons::MONITOR, "Match the system"), (egui::ThemePreference::Light, icons::SUN, "Light"), (egui::ThemePreference::Dark, icons::MOON, "Dark")] {
-                    if widgets::menu_item(ui, icon, label, pref == p) {
-                        ctx.set_theme(p);
-                    }
-                }
-            });
+            // the theme in use; click for the other one
+            let dark = ui.visuals().dark_mode;
+            if widgets::tool(ui, if dark { icons::MOON } else { icons::SUN }, false, true, if dark { "Dark theme. Click for light." } else { "Light theme. Click for dark." }).clicked() {
+                ctx.set_theme(if dark { egui::ThemePreference::Light } else { egui::ThemePreference::Dark });
+            }
         });
         (false, rr)
     }
 
-    /// Quiet islands in the top corners: what's open (left), what's happening (right).
+    /// The app title, top left.
     fn info_islands(&self, ctx: &egui::Context) {
-        egui::Area::new(egui::Id::unique("info_left")).anchor(egui::Align2::LEFT_TOP, [12.0, 14.0]).interactable(false).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("Flextex").strong());
-                if !self.shots.is_empty() {
-                    ui.label(egui::RichText::new(format!("{} photos", self.shots.len())).weak());
-                    if let Some(ps) = &self.info.ps {
-                        ps_badge(ui, ps);
-                    }
-                } else if let Some(ph) = &self.photo {
-                    ui.label(egui::RichText::new(ph.path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default()).weak());
-                }
-            });
+        egui::Area::new(egui::Id::unique("info_left")).anchor(egui::Align2::LEFT_TOP, [14.0, 18.0]).interactable(false).show(ctx, |ui| {
+            ui.label(egui::RichText::new("Flextex").font(egui::FontId::new(22.0, egui::FontFamily::Name(TITLE_FONT.into())))
+                .color(ui.visuals().strong_text_color()));
         });
-        egui::Area::new(egui::Id::unique("info_right")).anchor(egui::Align2::RIGHT_TOP, [-14.0, 14.0]).interactable(false).show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                if self.processing || self.exporting {
-                    ui.spinner();
-                }
-                ui.label(egui::RichText::new(&self.status).weak());
-            });
+    }
+
+    /// Open a photo / a multi-light capture: side by side under the title, the panel's width.
+    fn open_buttons(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
+            if widgets::soft_wide(ui, w, &format!("{}  Open photo", icons::CAMERA), "Open a photo of the material (or drop one on the window)").clicked() {
+                self.open_dialog();
+            }
+            if widgets::soft_wide(ui, w, &format!("{}  Multi-light", icons::IMAGES),
+                "Open a multi-light capture: 3–6 photos of the same spot from a tripod, the light moved to a different side for each. Measures true normals and color.").clicked() {
+                self.open_multi_dialog();
+            }
         });
+    }
+}
+
+/// Toolbar icon of a lighting setup.
+fn lighting_icon(l: Lighting) -> &'static str {
+    match l {
+        Lighting::Studio => icons::CONE,
+        Lighting::ThreePoint => icons::SPOTLIGHT,
+        Lighting::Overcast => icons::CLOUD_SUN,
+        Lighting::Sun => icons::SUN_DIM,
+        Lighting::Rim => icons::FLASHLIGHT,
+        Lighting::DarkStrips => icons::LAMP_DESK,
     }
 }
 
@@ -1042,7 +1084,7 @@ impl App {
                 changed |= self.kind_combo(ui, true);
                 changed |= self.guess_ui(ui);
                 ui.add_space(8.0);
-                ui.strong("Colour");
+                ui.strong("Color");
                 changed |= self.colour_source_ui(ui);
                 ui.add_space(8.0);
                 ui.strong("Size");
@@ -1140,31 +1182,62 @@ impl App {
     fn preview_ui(&mut self, ui: &mut egui::Ui) -> (bool, bool) {
         let pr = false;
         let mut rr = false;
-        let avail = ui.available_size();
-        let side = avail.x.min(avail.y - 24.0).max(200.0);
-        let (rect, resp) = ui.allocate_exact_size(Vec2::splat(side), Sense::click_and_drag());
+        let avail = ui.available_rect_before_wrap();
+        let side = avail.width().min(avail.height()).max(200.0);
+        let rect = Rect::from_min_size(Pos2::new(avail.center().x - side / 2.0, avail.top()), Vec2::splat(side));
+        let resp = ui.allocate_rect(rect, Sense::click_and_drag());
         // render at the screen's pixel density (capped), in steps so resizing doesn't thrash
         let want = (((side * ui.ctx().pixels_per_point()) / 64.0).round() as usize * 64).clamp(256, 1280);
         if want != self.view.size {
             self.view.size = want;
             rr = true;
         }
+        let dark_bg = matches!(self.view.floor, Floor::BlackGloss | Floor::Mirror) || self.view.lighting == Lighting::DarkStrips;
+        let ink = if dark_bg { Color32::from_gray(200) } else { Color32::from_gray(55) };
         if let Some(t) = &self.preview_tex {
-            ui.painter().image(t.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
-            // ruler labels
-            let dark_bg = matches!(self.view.floor, Floor::BlackGloss | Floor::Mirror) || self.view.lighting == Lighting::DarkStrips;
-            let col = if dark_bg { Color32::from_gray(230) } else { Color32::from_gray(20) };
-            for ((x, y), text) in crate::preview::ruler_labels(&self.view) {
-                let p = rect.min + Vec2::new(x * rect.width(), y * rect.height());
-                ui.painter().text(p, egui::Align2::CENTER_TOP, text, egui::FontId::proportional(13.0), col);
+            egui::Image::from_texture((t.id(), rect.size())).corner_radius(10).paint_at(ui, rect);
+            // the ruler, flat over the image: dark gray lines on the floor's front edge
+            if self.view.ruler {
+                let (lines, labels) = crate::preview::ruler_overlay(&self.view);
+                let at = |(x, y): (f32, f32)| rect.min + Vec2::new(x * rect.width(), y * rect.height());
+                for [a, b] in lines {
+                    ui.painter().line_segment([at(a), at(b)], Stroke::new(1.25, ink));
+                }
+                for (p, text) in labels {
+                    ui.painter().text(at(p), egui::Align2::CENTER_TOP, text, egui::FontId::proportional(12.0), ink);
+                }
             }
         } else {
             let pal = crate::theme::of(ui);
-            ui.painter().rect_filled(rect, 4.0, pal.gray(3));
+            ui.painter().rect_filled(rect, 10.0, pal.gray(3));
             let msg = if self.photo.is_none() { "Open or drop a photo" } else { "Processing…" };
             ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, msg, egui::FontId::proportional(18.0), pal.gray(10));
         }
-        // drag to place the key light (past the ring = behind the object)
+        // what's loaded, over the bottom-left of the view
+        let name = if !self.shots.is_empty() {
+            Some(format!("{} photos", self.shots.len()))
+        } else {
+            self.photo.as_ref().map(|ph| ph.path.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default())
+        };
+        if let Some(n) = name {
+            let g = ui.painter().layout_no_wrap(n, egui::FontId::proportional(13.0), ink);
+            let at = Pos2::new(rect.left() + 12.0, rect.bottom() - 10.0 - g.size().y);
+            let w = g.size().x;
+            ui.painter().galley(at, g, ink);
+            if let Some(ps) = &self.info.ps {
+                let mut child = ui.new_child(egui::UiBuilder::new().max_rect(Rect::from_min_size(at + Vec2::new(w + 8.0, -2.0), Vec2::new(260.0, 22.0))));
+                ps_badge(&mut child, ps);
+            }
+        }
+        // what's happening, over the bottom-right of the view
+        let st = ui.painter().layout_no_wrap(self.status.clone(), egui::FontId::proportional(12.0), ink.gamma_multiply(0.8));
+        let sp = Pos2::new(rect.right() - 12.0 - st.size().x, rect.bottom() - 11.0 - st.size().y);
+        ui.painter().galley(sp, st, ink);
+        if self.processing || self.exporting {
+            let r = Rect::from_center_size(sp - Vec2::new(12.0, -7.0), Vec2::splat(12.0));
+            ui.put(r, egui::Spinner::new().size(12.0).color(ink));
+        }
+        // drag to place the key light (towards the edge = behind the object)
         if let Some(pos) = resp.interact_pointer_pos() {
             if resp.dragged() || resp.clicked() {
                 let x = (pos.x - rect.center().x) / (rect.width() * 0.25);
@@ -1178,7 +1251,6 @@ impl App {
             self.dragging_light = false;
             rr = true;
         }
-        ui.painter().circle_stroke(rect.center(), rect.width() * 0.25, Stroke::new(1.0, Color32::from_white_alpha(28)));
         let lp = Pos2::new(rect.center().x + self.view.light[0] * rect.width() * 0.25,
                            rect.center().y - self.view.light[1] * rect.height() * 0.25);
         ui.painter().circle_stroke(lp, 7.0, Stroke::new(2.0, crate::theme::ON_PHOTO));
@@ -1197,7 +1269,7 @@ impl App {
         if self.picking_wb {
             ui.vertical_centered(|ui| {
                 widgets::island(ui, |ui| {
-                    ui.label(format!("{}  Click something on the photo that should be white or grey", icons::PIPETTE));
+                    ui.label(format!("{}  Click something on the photo that should be white or gray", icons::PIPETTE));
                     if widgets::ghost(ui, "Cancel", "Esc").clicked() {
                         self.picking_wb = false;
                     }
@@ -1397,7 +1469,7 @@ impl App {
                 let bw = 64.0;
                 let mut br = Rect::from_min_size(Pos2::new(sw.right() - 3.0 * (bw + 4.0), sw.top() + 6.0), Vec2::new(bw, 22.0));
                 if ui.put(br, egui::Button::new(format!("{}  6 × 6", icons::ZOOM_OUT)).small())
-                    .on_hover_text("Zoom out to 6 × 6 copies: repeats and tiling artefacts show up").clicked() {
+                    .on_hover_text("Zoom out to 6 × 6 copies: repeats and tiling artifacts show up").clicked() {
                     new_view = Some(set(6.0));
                 }
                 br = br.translate(Vec2::new(bw + 4.0, 0.0));
@@ -1565,9 +1637,17 @@ impl App {
                 }
             }
         }
-        let r = ui.add(egui::Slider::new(&mut self.p.ps_elev, 10.0..=80.0).suffix("°").text("Light height"))
-            .on_hover_text("Elevation of the lamp above the surface, for photos without an override. 45° = lamp as high as it is far away. Changes the recovered shape and the measured depth; Depth (mm) sets the final bump strength.");
-        pr |= r.drag_stopped() || (r.changed() && !r.dragged());
+        ui.horizontal(|ui| {
+            let tip = "Elevation of the lamp above the surface, for photos without an override. 45° = lamp as high as it is far away. Changes the recovered shape and the measured depth; Depth (mm) sets the final bump strength.";
+            let r = ui.add(egui::Slider::new(&mut self.p.ps_elev, 10.0..=80.0).suffix("°")).on_hover_text(tip);
+            ui.label("Light height").on_hover_text(tip);
+            pr |= r.drag_stopped() || (r.changed() && !r.dragged());
+            let d = Params::new().ps_elev;
+            if widgets::pip(ui, (self.p.ps_elev - d).abs() > 1e-3) {
+                self.p.ps_elev = d;
+                pr = true;
+            }
+        });
         ui.add_space(4.0);
         let n = self.shots.len();
         if self.p.shot_lights.len() != n {
@@ -1603,10 +1683,17 @@ impl App {
                     let tag = if self.p.shot_lights[i].is_some() { "set by you" } else if sure { "detected" } else { "detected, side from fit" };
                     ui.label(egui::RichText::new(format!("from {:.0}° at {:.0}° height ({tag})", used[0], used[1])).small());
                     let mut ov = self.p.shot_lights[i].is_some();
-                    if ui.checkbox(&mut ov, "Override").changed() {
-                        self.p.shot_lights[i] = if ov { Some(det) } else { None };
-                        pr = true;
-                    }
+                    ui.horizontal(|ui| {
+                        if ui.checkbox(&mut ov, "Override").changed() {
+                            self.p.shot_lights[i] = if ov { Some(det) } else { None };
+                            pr = true;
+                        }
+                        // reset = back to the detected light
+                        if widgets::pip(ui, self.p.shot_lights[i].is_some()) {
+                            self.p.shot_lights[i] = None;
+                            pr = true;
+                        }
+                    });
                     if let Some(l) = &mut self.p.shot_lights[i] {
                         // rerun only when a drag ends: the solve reprocesses every photo
                         let r1 = ui.add(egui::Slider::new(&mut l[0], 0.0..=360.0).suffix("°").text("from"))
@@ -1641,13 +1728,13 @@ fn histogram_widget(ui: &mut egui::Ui, hist: &[f32], black: f32, white: f32, gam
     };
     mark(black, pal.gray(12));
     mark(white, pal.accent(9));
-    // midtone point: input value that maps to 50% grey
+    // midtone point: input value that maps to 50% gray
     mark(black + (white - black) * 0.5f32.powf(gamma), pal.gray(11));
 }
 
-/// Hue picker: a slider whose track is the spectrum and whose handle shows the chosen colour at
+/// Hue picker: a slider whose track is the spectrum and whose handle shows the chosen color at
 /// `sat`, with the number and label beside it like the other sliders. Returns true when changed.
-fn hue_slider(ui: &mut egui::Ui, hue: &mut f32, sat: f32, label: &str) -> bool {
+fn hue_slider(ui: &mut egui::Ui, hue: &mut f32, sat: f32, label: &str, default: f32) -> bool {
     let col = |h: f32, s: f32| {
         let c = crate::grade::grade_pixel(&crate::grade::Grade { colorize: 1.0, colorize_hue: h, colorize_sat: s, ..Default::default() }, [0.5; 3]);
         Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8)
@@ -1676,12 +1763,20 @@ fn hue_slider(ui: &mut egui::Ui, hue: &mut f32, sat: f32, label: &str) -> bool {
         p.circle(Pos2::new(x, rect.center().y), hr, col(*hue, sat.max(0.15)), Stroke::new(w.fg_stroke.width.max(1.5), w.fg_stroke.color));
         changed |= ui.add(egui::DragValue::new(hue).range(0.0..=360.0).suffix("°").max_decimals(0)).changed();
         ui.label(label);
+        if widgets::pip(ui, (*hue - default).abs() > 0.05) {
+            *hue = default;
+            changed = true;
+        }
     });
     changed
 }
 
-/// Text font plus the Lucide icon font. egui's emoji and logo fonts are left out on purpose:
-/// no emoji may render anywhere in the app; icons come from Lucide (see icons.rs).
+/// Font family of the app title.
+const TITLE_FONT: &str = "title";
+
+/// Text font plus the Lucide icon font, and Archivo Black for the app title. egui's emoji and
+/// logo fonts are left out on purpose: no emoji may render anywhere in the app; icons come from
+/// Lucide (see icons.rs).
 fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
     fonts.font_data.insert(
@@ -1698,6 +1793,10 @@ fn install_fonts(ctx: &egui::Context) {
             list.push("lucide".to_owned());
         }
     }
+    // Archivo Black (SIL Open Font License, assets/ARCHIVO_BLACK_LICENSE)
+    fonts.font_data.insert("archivo-black".to_owned(),
+        Arc::new(egui::FontData::from_static(include_bytes!("../assets/ArchivoBlack-Regular.ttf"))));
+    fonts.families.insert(egui::FontFamily::Name(TITLE_FONT.into()), vec!["archivo-black".to_owned()]);
     ctx.set_fonts(fonts);
 }
 

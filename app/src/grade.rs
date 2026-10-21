@@ -216,7 +216,7 @@ mod tests {
         g.bands[3].sat = -1.0; // desaturate greens
         let green = grade_pixel(&g, [0.3, 0.7, 0.3]);
         let red = grade_pixel(&g, [0.7, 0.3, 0.3]);
-        assert!((green[0] - green[1]).abs() < 0.05, "green should go grey: {green:?}");
+        assert!((green[0] - green[1]).abs() < 0.05, "green should go gray: {green:?}");
         assert!((red[0] - 0.7).abs() < 1e-3, "red untouched: {red:?}");
     }
 }

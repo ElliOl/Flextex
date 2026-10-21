@@ -54,10 +54,10 @@ impl Floor {
         [Floor::Checker, Floor::WhitePaper, Floor::GlossyWhite, Floor::Satin, Floor::BlackGloss, Floor::Mirror];
     pub fn label(self) -> &'static str {
         match self {
-            Floor::Checker => "Grey checker",
+            Floor::Checker => "Gray checker",
             Floor::WhitePaper => "White paper (cyc)",
             Floor::GlossyWhite => "Glossy white",
-            Floor::Satin => "Satin grey",
+            Floor::Satin => "Satin gray",
             Floor::BlackGloss => "Black gloss (acrylic)",
             Floor::Mirror => "Mirror",
         }
@@ -194,7 +194,8 @@ pub fn layout(view: &View) -> Layout {
             (V3(0.0, FLOOR_Y + reach + 0.38, 0.0), r, view.object_mm / (2.0 * CUBE_H))
         }
     };
-    let target = V3(0.0, center.1 * 0.6 - 0.32, 0.45);
+    // aimed a little above the object so it sits low in the frame, clear of the tool menus
+    let target = V3(0.0, center.1 * 0.6 - 0.08, 0.45);
     let cam_pos = target + V3(0.0, 1.35, 5.0);
     let fwd = (target - cam_pos).norm();
     let right = fwd.cross(V3(0.0, 1.0, 0.0)).norm();
@@ -229,26 +230,32 @@ impl Layout {
     }
 }
 
-/// Ruler tick labels in screen space (0..1), for drawing as an overlay.
-pub fn ruler_labels(view: &View) -> Vec<((f32, f32), String)> {
+/// The ruler as flat 2D marks over the image (screen space 0..1): a base line along its front
+/// edge on the floor and ticks running back from it (long at 0, half and end), plus the labels.
+pub fn ruler_overlay(view: &View) -> (Vec<[(f32, f32); 2]>, Vec<((f32, f32), String)>) {
     let l = layout(view);
-    let Some(r) = l.ruler else { return vec![] };
-    let unit = |mm: f32| {
-        if r.len_mm >= 100.0 {
-            format!("{} cm", trim(mm / 10.0))
-        } else {
-            format!("{} mm", trim(mm))
-        }
-    };
-    let mut out = vec![];
-    for (i, mm) in [0.0, r.len_mm / 2.0, r.len_mm].into_iter().enumerate() {
-        let x = r.x0 + (r.x1 - r.x0) * mm / r.len_mm;
-        if let Some(p) = l.project(V3(x, r.top, r.z1 + 0.1)) {
-            let text = if i == 0 { "0".to_string() } else { unit(mm) };
-            out.push((p, text));
+    let Some(r) = l.ruler else { return (vec![], vec![]) };
+    let at = |x: f32, z: f32| l.project(V3(x, FLOOR_Y, z));
+    let mut lines = vec![];
+    let w = r.z1 - r.z0;
+    if let (Some(a), Some(b)) = (at(r.x0, r.z1), at(r.x1, r.z1)) {
+        lines.push([a, b]);
+    }
+    let n = (r.len_mm / r.minor_mm).round().max(1.0) as usize;
+    for i in 0..=n {
+        let f = i as f32 / n as f32;
+        let x = r.x0 + (r.x1 - r.x0) * f;
+        let major = i == 0 || i == n || 2 * i == n;
+        if let (Some(a), Some(b)) = (at(x, r.z1), at(x, r.z1 - w * if major { 0.75 } else { 0.4 })) {
+            lines.push([a, b]);
         }
     }
-    out
+    let unit = |mm: f32| if r.len_mm >= 100.0 { format!("{} cm", trim(mm / 10.0)) } else { format!("{} mm", trim(mm)) };
+    let labels = [0.0, r.len_mm / 2.0, r.len_mm].into_iter().enumerate().filter_map(|(i, mm)| {
+        let x = r.x0 + (r.x1 - r.x0) * mm / r.len_mm;
+        at(x, r.z1 + 0.06).map(|p| (p, if i == 0 { "0".to_string() } else { unit(mm) }))
+    }).collect();
+    (lines, labels)
 }
 
 fn trim(v: f32) -> String {
@@ -822,7 +829,8 @@ fn aces(x: f32) -> f32 {
 
 /// Render RGBA8 pixels (size x size).
 pub fn render(maps: &Maps, props: &Props, view: &View, spp: usize) -> Vec<u8> {
-    let lay = layout(view);
+    let mut lay = layout(view);
+    lay.ruler = None; // drawn flat over the image by the app (`ruler_overlay`), not in the scene
     let n = view.size;
     let tile_units = maps.tile_mm / lay.mm_per_unit;
     let spp_axis = if spp >= 4 { 2.0 } else { 1.0 };
