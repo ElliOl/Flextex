@@ -23,7 +23,9 @@ const fn scale(v: [u32; 12]) -> [Color32; 12] {
     out
 }
 
-const GRAY_DARK: [Color32; 12] = scale([0x111111, 0x191919, 0x222222, 0x2a2a2a, 0x313131, 0x3a3a3a, 0x484848, 0x606060, 0x6e6e6e, 0x7b7b7b, 0xb4b4b4, 0xeeeeee]);
+// dark: the top step is held at step 11 (Radix's 12 reads as pure white); only the title keeps it
+const GRAY_DARK: [Color32; 12] = scale([0x111111, 0x191919, 0x222222, 0x2a2a2a, 0x313131, 0x3a3a3a, 0x484848, 0x606060, 0x6e6e6e, 0x7b7b7b, 0xb4b4b4, 0xb4b4b4]);
+const TITLE_DARK: Color32 = hex(0xeeeeee);
 const GRAY_LIGHT: [Color32; 12] = scale([0xfcfcfc, 0xf9f9f9, 0xf0f0f0, 0xe8e8e8, 0xe0e0e0, 0xd9d9d9, 0xcecece, 0xbbbbbb, 0x8d8d8d, 0x838383, 0x646464, 0x202020]);
 const SAGE_DARK: [Color32; 12] = scale([0x101311, 0x161816, 0x1f2620, 0x253227, 0x2f3e30, 0x394b3a, 0x435a45, 0x4e6950, 0x618c64, 0x6d9971, 0x8bb68e, 0xd0e3cf]);
 const SAGE_LIGHT: [Color32; 12] = scale([0xfcfdfc, 0xf7f9f7, 0xedf2ed, 0xe1ebe0, 0xd2dfd2, 0xbed1be, 0xa4bea4, 0x7ca37f, 0x618c64, 0x58815a, 0x416744, 0x283429]);
@@ -39,6 +41,10 @@ pub struct Palette {
     pub bad: Color32,
     /// "differs from the default" dots: a muted brick (Radix Tomato, half the saturation)
     pub changed: Color32,
+    /// the app title, the one thing in full white in dark mode
+    pub title: Color32,
+    /// text on solid fills (primary buttons, badges)
+    pub on_solid: Color32,
 }
 
 impl Palette {
@@ -57,6 +63,8 @@ pub fn palette(dark: bool) -> Palette {
         good: hex(0x46a758),
         warn: hex(0xffc53d),
         changed: hex(if dark { 0xb7665c } else { 0xa24e44 }),
+        title: if dark { TITLE_DARK } else { GRAY_LIGHT[11] },
+        on_solid: if dark { GRAY_DARK[11] } else { Color32::WHITE },
         bad: hex(0xe54d2e),
     }
 }
@@ -136,7 +144,7 @@ pub fn install(ctx: &egui::Context) {
         *sc = egui::style::ScrollStyle::floating();
         sc.bar_width = 6.0;
         sc.floating_width = 3.0;
-        sc.floating_allocated_width = 12.0; // a lane of its own: never over the content
+        sc.floating_allocated_width = 0.0; // the panel keeps a strip free for it instead (see app.rs)
         sc.foreground_color = false;
         sc.bar_inner_margin = 2.0;
         sc.bar_outer_margin = 0.0;

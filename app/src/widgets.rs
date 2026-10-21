@@ -107,7 +107,7 @@ fn filled(ui: &mut egui::Ui, enabled: bool, text: &str, tip: &str, solid: bool, 
     let down = resp.is_pointer_button_down_on();
     let (fill, col) = match (enabled, solid) {
         (false, _) => (pal.gray(3), pal.gray(8)),
-        (true, true) => (if down { pal.accent(11) } else if resp.hovered() { pal.accent(10) } else { pal.accent(9) }, egui::Color32::WHITE),
+        (true, true) => (if down { pal.accent(11) } else if resp.hovered() { pal.accent(10) } else { pal.accent(9) }, pal.on_solid),
         (true, false) => (if down { pal.accent(5) } else if resp.hovered() { pal.accent(4) } else { pal.accent(3) }, pal.accent(11)),
     };
     ui.painter().rect_filled(rect, 5.0, fill);

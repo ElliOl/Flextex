@@ -108,8 +108,10 @@ pub struct App {
     wide: bool,
     /// left and right edge of the preview view last frame (the island keeps within them)
     view_x: Option<(f32, f32)>,
-    /// width of the tool island's sliders, narrowed when the island would be wider than the view
+    /// width of the tool island's sliders, narrowed when the island would be wider than its room
     island_slider_w: f32,
+    /// the island's width last frame (to place it)
+    island_w: f32,
     /// too narrow even then: the sliders move into their tools' menus; width they needed inline
     island_compact: bool,
     island_min_w: f32,
@@ -186,7 +188,7 @@ impl App {
             shots: vec![], pending_multi: vec![], ps_depth_applied: false, grid_checked: false, kind_applied: Kind::Leather, hsl_mode: 1, focus_grade: false, focus_repeat: false, focus_advanced: false, flat_tex: None, flat_view: None, flat_sw_w: 0.0, flat_dirty: false, flat_edges: true,
             last_render_req: std::time::Instant::now(), last_render_recv: std::time::Instant::now(),
             history: vec![], hist_idx: 0, guess: None, kind_user_set: false,
-            panel_tab: Tab::Preview, wide: false, view_x: None, island_slider_w: 84.0, island_compact: false, island_min_w: 0.0, window_fitted: false, fit_frames: 0, level: 0, picking_wb: false, res_synth: false, scale_seeded: false, scale_full: 0, scale_seed_mm: 0.0, crop_default: 0, rot_active: false, hex_buf: String::new(),
+            panel_tab: Tab::Preview, wide: false, view_x: None, island_slider_w: 84.0, island_w: 0.0, island_compact: false, island_min_w: 0.0, window_fitted: false, fit_frames: 0, level: 0, picking_wb: false, res_synth: false, scale_seeded: false, scale_full: 0, scale_seed_mm: 0.0, crop_default: 0, rot_active: false, hex_buf: String::new(),
         }
     }
 
@@ -885,7 +887,7 @@ impl eframe::App for App {
         egui::Panel::top("top").show_separator_line(false).exact_size(54.0)
             .frame(egui::Frame::side_top_panel(ui.style()))
             .show(ui, |_| {});
-        self.info_islands(&ctx);
+        let title_right = self.info_islands(&ctx);
 
         // never narrower than its rows (a narrower drag left a black box over the panel); the
         // scrollbar gets its own lane at the right edge, clear of the section chevrons
@@ -895,9 +897,12 @@ impl eframe::App for App {
                 self.open_buttons(ui);
                 ui.add_space(4.0);
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    let (p, r) = self.controls(ui);
-                    process |= p;
-                    render |= r;
+                    // the scrollbar's strip is always kept free, so nothing moves when it appears
+                    egui::Frame::NONE.inner_margin(egui::Margin { left: 0, right: 12, top: 0, bottom: 0 }).show(ui, |ui| {
+                        let (p, r) = self.controls(ui);
+                        process |= p;
+                        render |= r;
+                    });
                 });
             });
 
@@ -928,16 +933,17 @@ impl eframe::App for App {
                     }
                 }
             });
-        // the tool island, centred over the view (between the side panel and the window's edge)
-        // over the view: the island keeps the view's own left and right edges (the 12 pt margins
-        // from the panel and the window edge), its sliders giving way when there's less room
+        // the tool island: centred over the view when it fits; otherwise it slides left over the
+        // panel, as far as the title plus a small gap, and keeps 12 pt from the window's right
+        // edge. Only when even that span is too narrow do its sliders give way.
         let c = central.response.rect;
-        let (lo, hi) = match self.view_x {
+        let (vlo, vhi) = match self.view_x {
             Some(x) if self.tab == Tab::Preview && !self.wide => x,
             _ => (c.left() + 12.0, c.right() - 12.0),
         };
-        let cx = (lo + hi) / 2.0;
-        let island = egui::Area::new(egui::Id::unique("tool_island")).pivot(egui::Align2::CENTER_TOP).fixed_pos(Pos2::new(cx, 8.0))
+        let (lo, hi) = (title_right + 12.0, c.right() - 12.0);
+        let x0 = ((vlo + vhi) / 2.0 - self.island_w / 2.0).min(hi - self.island_w).max(lo);
+        let island = egui::Area::new(egui::Id::unique("tool_island")).pivot(egui::Align2::LEFT_TOP).fixed_pos(Pos2::new(x0, 8.0))
             .order(egui::Order::Foreground)
             .show(&ctx, |ui| {
                 let (p, r) = self.tool_island(ui, &ctx);
@@ -945,6 +951,10 @@ impl eframe::App for App {
                 render |= r;
             });
         let (w, room) = (island.response.rect.width(), hi - lo);
+        if (w - self.island_w).abs() > 0.5 {
+            self.island_w = w;
+            ctx.request_repaint();
+        }
         if self.island_compact {
             // back to inline sliders once they'd fit again
             if room >= self.island_min_w + 8.0 {
@@ -1139,11 +1149,12 @@ impl App {
     }
 
     /// The app title, top left.
-    fn info_islands(&self, ctx: &egui::Context) {
+    /// Returns the title's right edge.
+    fn info_islands(&self, ctx: &egui::Context) -> f32 {
         egui::Area::new(egui::Id::unique("info_left")).anchor(egui::Align2::LEFT_TOP, [14.0, 18.0]).interactable(false).show(ctx, |ui| {
             ui.label(egui::RichText::new("Flextex").font(egui::FontId::new(22.0, egui::FontFamily::Name(TITLE_FONT.into())))
-                .color(ui.visuals().strong_text_color()));
-        });
+                .color(crate::theme::of(ui).title));
+        }).response.rect.right()
     }
 
     /// Open a photo / a multi-light capture: side by side under the title, the panel's width.
@@ -1712,7 +1723,7 @@ fn ps_badge(ui: &mut egui::Ui, ps: &PsInfo) -> egui::Response {
         None => ("PHOTOMETRIC · 3 photos, no check".to_string(), pal.gray(9)),
     };
     // amber is light: dark text on it, white on the others
-    let text_col = if col == pal.warn { Color32::from_gray(20) } else { Color32::WHITE };
+    let text_col = if col == pal.warn { Color32::from_gray(20) } else { pal.on_solid };
     let tip = format!(
         "Normals and colour measured from the photos (photometric stereo).\n\
          Fit residual = how far the photos are from one colour + one surface tilt per pixel (relative RMS).\n\
