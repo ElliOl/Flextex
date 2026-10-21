@@ -223,10 +223,10 @@ impl App {
             let stale = self.kind != self.kind_applied;
             let text = format!("{}  Reset", icons::ROTATE_CCW);
             let tip = if stale {
-                format!("Settings are still tuned for {}. Load the {} defaults; your color, size, crop and light are kept. Undo brings your settings back.",
+                format!("Still tuned for {}. Load {} defaults; color, size, crop and light are kept.",
                     self.kind_applied.label(), self.kind.label())
             } else {
-                format!("Load the {} defaults; your color, size, crop and light are kept. Undo brings your settings back.", self.kind.label())
+                format!("Load {} defaults; color, size, crop and light are kept.", self.kind.label())
             };
             // solid while the settings belong to another type, soft otherwise
             let r = if stale { widgets::primary(ui, true, &text).on_hover_text(tip) } else { widgets::soft(ui, &text, &tip) };
@@ -244,8 +244,8 @@ impl App {
         let mut changed = false;
         let mut known = self.p.color.is_some();
         changed |= widgets::segmented(ui, &mut known, &[
-            (false, "From photo", "Keeps every color in the photo (terrazzo, wood, prints). Fix a color cast with the white point picker."),
-            (true, "Known color", "Locks the average color to a value you know, from a swatch or spec sheet. The photo's variation is kept around it."),
+            (false, "From photo", "Keep every color in the photo."),
+            (true, "Known color", "Lock the average color to a known value; the photo's variation stays."),
         ]);
         if known {
             let mut c = self.p.color.unwrap_or([156, 175, 136]);
@@ -278,7 +278,7 @@ impl App {
         if from_photo {
             ui.horizontal(|ui| {
                 let text = format!("{}  White point", icons::PIPETTE);
-                let tip = "Then click something on the photo that should be white or gray. Removes the photo's color cast from every color at once. Esc cancels.";
+                let tip = "Click something white or gray in the photo to remove the color cast. Esc cancels.";
                 let r = if self.picking_wb { widgets::primary(ui, true, &text).on_hover_text(tip) } else { widgets::soft(ui, &text, tip) };
                 if r.clicked() {
                     self.picking_wb = !self.picking_wb;
@@ -293,7 +293,7 @@ impl App {
             });
         }
         pr |= sl(ui, "Color variation", &mut self.p.photo_color_var, 0.0..=1.0,
-            "0 = one flat color; 1 = all of the photo's own color variation (wood, stone, terrazzo).", dp.photo_color_var);
+            "0 = one flat color, 1 = all of the photo's variation.", dp.photo_color_var);
         if from_photo {
             pr |= sl(ui, "Brightness", &mut self.p.grade.exposure, -2.0..=2.0, "In stops. Baked into the base color.", 0.0);
         }
@@ -341,11 +341,11 @@ impl App {
         let mut rr = false;
         let slope = if self.info.rms_tilt_deg > 0.0 { format!(" Average slope now {:.1}°.", self.info.rms_tilt_deg) } else { String::new() };
         pr |= widgets::slider(ui, &mut self.m.depth_mm, 0.005..=5.0, "Depth (mm)",
-            &format!("Peak-to-valley height of the texture. Sets the normal map strength and the height/displacement range.{slope}"), Some(dm.depth_mm), true, None);
+            &format!("Peak-to-valley height. Sets normal strength and displacement range.{slope}"), Some(dm.depth_mm), true, None);
         pr |= ui.checkbox(&mut self.p.flip_height, format!("{}  Flip bumps and dents", icons::FLIP_VERTICAL_2)).changed();
         let (pk, cr) = (self.p.rough_peak, self.p.rough_crevice);
         let (mut mean, spread) = ((pk + cr) * 0.5, cr - pk);
-        if sl(ui, "Roughness", &mut mean, 0.0..=1.0, "0 = glossy, 1 = matte. Crevices are a little rougher than peaks; set how much under Advanced.", (dp.rough_peak + dp.rough_crevice) * 0.5) {
+        if sl(ui, "Roughness", &mut mean, 0.0..=1.0, "0 = glossy, 1 = matte.", (dp.rough_peak + dp.rough_crevice) * 0.5) {
             self.p.rough_peak = (mean - spread * 0.5).clamp(0.0, 1.0);
             self.p.rough_crevice = (mean + spread * 0.5).clamp(0.0, 1.0);
             pr = true;
@@ -406,7 +406,7 @@ impl App {
             });
         });
         if total > 0 {
-            resp.on_hover_text(format!("{total} setting{} here differ from the {} defaults. Reset (next to the type) loads them.",
+            resp.on_hover_text(format!("{total} setting{} differ from the {} defaults.",
                 if total == 1 { "" } else { "s" }, self.kind_applied.label()));
         }
         (pr, rr)
@@ -428,7 +428,7 @@ impl App {
             }
             if let Some(a) = &mut self.p.light_override {
                 pr |= ui.add(egui::Slider::new(a, 0.0..=360.0).suffix("°"))
-                    .on_hover_text("Direction the light comes from: 0° = right, 90° = bottom of the photo.").changed();
+                    .on_hover_text("0° = right, 90° = bottom of the photo.").changed();
             }
             // an override is a change from what was detected: reset = back to the detected light
             if widgets::pip(ui, self.p.light_override.is_some()) {
@@ -471,7 +471,7 @@ impl App {
 
         let bands_edited = g.bands.iter().any(|b| *b != Default::default());
         widgets::group(ui, "grade_bands", "Color ranges", bands_edited, false, None, |ui| {
-            let tip = "Adjust one family of colors, e.g. only the red chips in a terrazzo";
+            let tip = "Adjust one family of colors";
             widgets::segmented(ui, &mut self.hsl_mode, &[(0, "Hue", tip), (1, "Saturation", tip), (2, "Luminance", tip)]);
             for (i, (name, _, rgb)) in BANDS.iter().enumerate() {
                 ui.horizontal(|ui| {
@@ -489,7 +489,7 @@ impl App {
 
         if from_photo {
             widgets::group(ui, "grade_recolor", "Recolor", recolor_edited(g), false, None, |ui| {
-                ch |= sl(ui, "Amount", &mut g.colorize, 0.0..=1.0, "Replace the color with one hue, keeping the light and dark detail", 0.0);
+                ch |= sl(ui, "Amount", &mut g.colorize, 0.0..=1.0, "Replace the color with one hue, keeping detail", 0.0);
                 if g.colorize > 0.0 {
                     ch |= hue_slider(ui, &mut g.colorize_hue, g.colorize_sat, "Hue", Grade::default().colorize_hue);
                     ch |= sl(ui, "Saturation", &mut g.colorize_sat, 0.0..=1.0, "", Grade::default().colorize_sat);
@@ -497,7 +497,7 @@ impl App {
             });
         }
 
-        ch |= sl(ui, "Blur", &mut g.blur_px, 0.0..=24.0, "Softens color noise or blotches (px at 2K). Wraps around the edges so the tile stays seamless.", 0.0);
+        ch |= sl(ui, "Blur", &mut g.blur_px, 0.0..=24.0, "Softens color noise (px at 2K). Stays seamless.", 0.0);
         ch |= sl(ui, "Sharpen", &mut g.sharpen, 0.0..=2.0, "", 0.0);
         ch
     }
@@ -508,16 +508,16 @@ impl App {
         let fresh = Params::new();
         let mut ch = false;
         ch |= widgets::segmented(ui, &mut self.p.repeat, &[
-            (RepeatMode::Tile, icons::GRID_2X2, "Seamless tile: the crop itself, edges blended so it repeats. Most faithful up close; the repeat can show on big surfaces."),
-            (RepeatMode::Patches, icons::MAXIMIZE, "Large, from photo patches: one big texture stitched from patches of the photo along hidden seams. Real detail, nothing repeats inside it; it still wraps at its edges."),
-            (RepeatMode::Procedural, icons::WAVES, "Procedural, from photo statistics: generated to match the photo's grain size, roughness, depth distribution and color. No seams or patches at any size; individual cells are softer than in the photo."),
+            (RepeatMode::Tile, icons::GRID_2X2, "Seamless tile: the crop, edges blended. Most faithful up close."),
+            (RepeatMode::Patches, icons::MAXIMIZE, "Large: photo patches stitched into one big texture."),
+            (RepeatMode::Procedural, icons::WAVES, "Procedural: generated from the photo's statistics. No seams; fine cells are softer."),
         ]);
         ui.add_space(4.0);
 
         let max = self.photo.as_ref().map(|p| p.w.min(p.h) * 5 / 6).unwrap_or(4000);
         let mut c = self.p.crop as f32;
         if widgets::slider(ui, &mut c, 256.0..=max as f32, "Crop (px)",
-            "Size of the square taken from the photo. You can also drag it, or its corners, on the photo.",
+            "Square taken from the photo. Drag it on the photo too.",
             (self.crop_default > 0).then_some(self.crop_default as f32), false, Some(0)) {
             self.p.crop = c as usize;
             ch = true;
@@ -525,7 +525,7 @@ impl App {
         // turn the crop onto the weave / grid (single photo; a multi-light stack stays unturned)
         if self.shots.is_empty() {
             ui.horizontal(|ui| {
-                let tip = "Turns the crop about its center. Line a weave or grid up with the square so the texture repeats straight.";
+                let tip = "Turn the crop to line a weave or grid up with the square.";
                 let r = ui.add(egui::Slider::new(&mut self.p.crop_angle, -45.0..=45.0).suffix("°").max_decimals(1)).on_hover_text(tip);
                 ui.label("Rotation").on_hover_text(tip);
                 // reprocess when the drag ends; the square on the photo follows live, with guides
@@ -539,7 +539,7 @@ impl App {
                 }
                 if let Some((off, conf)) = self.info.grid.filter(|g| g.1 >= 0.5) {
                     if widgets::soft_enabled(ui, off.abs() > 0.05, "Straighten",
-                        &format!("Turn the crop {off:+.1}° so the weave or grid in the photo runs straight (measured; confidence {:.0}%).", conf * 100.0))
+                        &format!("Turn the crop {off:+.1}° to square up the weave or grid ({:.0}% sure).", conf * 100.0))
                         .clicked()
                     {
                         self.p.crop_angle = ((self.p.crop_angle + off) * 10.0).round() / 10.0;
@@ -551,11 +551,11 @@ impl App {
         match self.p.repeat {
             RepeatMode::Tile => {
                 ch |= sl(ui, "Seam blend", &mut self.p.overlap, 0.02..=0.75,
-                    "Width of the border blended to hide the seam. Wider = softer seam, but more of the tile is a mix of two areas.", Params::new().overlap);
+                    "Border blended to hide the seam. Wider = softer seam.", Params::new().overlap);
             }
             RepeatMode::Patches | RepeatMode::Procedural => {
                 ch |= widgets::slider(ui, &mut self.p.coverage_mm, 20.0..=3000.0, "Size (mm)",
-                    "Real-world size of the whole texture, e.g. a seat panel or a door card", Some(fresh.coverage_mm), true, Some(0));
+                    "Real-world size of the whole texture", Some(fresh.coverage_mm), true, Some(0));
                 if self.p.repeat == RepeatMode::Procedural {
                     // what the engine builds on top of the photo's statistics; the type picks it
                     let st = self.p.proc_structure;
@@ -565,38 +565,38 @@ impl App {
                             for s in Structure::ALL {
                                 ch |= ui.selectable_value(&mut self.p.proc_structure, s, s.label()).on_hover_text(s.hint()).changed();
                             }
-                        }).response.on_hover_text(format!("{}\nSet by the material type; Reset brings it back.", st.hint()));
+                        }).response.on_hover_text(st.hint());
                     });
                     // the structure's own strengths
                     let t = &mut self.p.proc_tune;
                     match st {
                         Structure::Grain => {
-                            ch |= sl(ui, "Grain lines", &mut t.grain_lines, 0.0..=0.95, "Thin dark fiber lines in the wood. 0 = none, only the photo's own fiber detail.", dp.proc_tune.grain_lines);
-                            ch |= sl(ui, "Growth rings", &mut t.rings, 0.0..=2.0, "Strength of the growth-ring bands, taken from the photo's own banding. 1 = as in the photo.", dp.proc_tune.rings);
-                            ch |= sl(ui, "Ring waviness", &mut t.waviness, 0.0..=3.0, "How far the rings meander. 0 = straight, quarter-sawn look; higher = wavier, flat-sawn look.", dp.proc_tune.waviness);
+                            ch |= sl(ui, "Grain lines", &mut t.grain_lines, 0.0..=0.95, "Thin dark fiber lines. 0 = none.", dp.proc_tune.grain_lines);
+                            ch |= sl(ui, "Growth rings", &mut t.rings, 0.0..=2.0, "Growth-ring strength. 1 = as in the photo.", dp.proc_tune.rings);
+                            ch |= sl(ui, "Ring waviness", &mut t.waviness, 0.0..=3.0, "How far the rings meander. 0 = straight.", dp.proc_tune.waviness);
                         }
                         Structure::Cells => {
-                            ch |= sl(ui, "Cell strength", &mut t.cells, 0.0..=0.95, "How pronounced the pebbled cells are. 0 = only the photo's statistics.", dp.proc_tune.cells);
+                            ch |= sl(ui, "Cell strength", &mut t.cells, 0.0..=0.95, "How pronounced the cells are.", dp.proc_tune.cells);
                         }
                         Structure::Weave => {
-                            ch |= sl(ui, "Weave regularity", &mut t.weave, 0.0..=3.0, "How strongly the weave's repeat shows. 1 = as in the photo; higher = crisper, more even threads; 0 = no visible repeat.", dp.proc_tune.weave);
-                            ch |= sl(ui, "Mottling", &mut t.mottling, 0.0..=2.0, "Blotchy color and height across several threads (heathered or slubbed yarn). 0 = even.", dp.proc_tune.mottling);
+                            ch |= sl(ui, "Weave regularity", &mut t.weave, 0.0..=3.0, "How strongly the weave repeats. 1 = as in the photo.", dp.proc_tune.weave);
+                            ch |= sl(ui, "Mottling", &mut t.mottling, 0.0..=2.0, "Blotchy color and height across threads. 0 = even.", dp.proc_tune.mottling);
                         }
                         Structure::Flecks => {
-                            ch |= sl(ui, "Fleck amount", &mut t.flecks, 0.25..=3.0, "How many chips cover the surface. 1 = as in the photo; higher = more and bigger chips, lower = fewer.", dp.proc_tune.flecks);
+                            ch |= sl(ui, "Fleck amount", &mut t.flecks, 0.25..=3.0, "How many chips. 1 = as in the photo.", dp.proc_tune.flecks);
                         }
                         _ => {}
                     }
                     let (label, tip) = match st {
-                        Structure::Grain => ("Grain sharpness", "How closely the grain lines and the height follow the photo. 1 = crisp dark grain like the original; 0 = soft, even streaks."),
-                        Structure::Cells => ("Groove sharpness", "How closely the cells, grooves and tone follow the photo. 1 = deep, narrow grooves like the original; 0 = soft, even bumps."),
-                        Structure::Flecks => ("Fleck sharpness", "How closely the flecks follow the photo. 1 = crisp chips with the photo's contrast; 0 = soft, blended speckle."),
-                        _ => ("Groove sharpness", "How closely the height distribution follows the photo. 1 = deep, narrow grooves like the original; 0 = soft, even bumps."),
+                        Structure::Grain => ("Grain sharpness", "Match to the photo. 1 = crisp grain, 0 = soft streaks."),
+                        Structure::Cells => ("Groove sharpness", "Match to the photo. 1 = deep grooves, 0 = soft bumps."),
+                        Structure::Flecks => ("Fleck sharpness", "Match to the photo. 1 = crisp chips, 0 = soft speckle."),
+                        _ => ("Groove sharpness", "Match to the photo. 1 = deep grooves, 0 = soft bumps."),
                     };
                     ch |= sl(ui, label, &mut self.p.proc_hist, 0.0..=1.0, tip, fresh.proc_hist);
                 } else {
                     ch |= ui.checkbox(&mut self.p.synth_rotate, "Allow 180° turns")
-                        .on_hover_text("More variety. Off for directional materials: wood grain, weaves, brushed metal.").changed();
+                        .on_hover_text("More variety. Off for directional materials.").changed();
                 }
                 ui.horizontal(|ui| {
                     if widgets::soft(ui, &format!("{}  New variation", icons::SHUFFLE), "A different arrangement").clicked() {
@@ -604,10 +604,10 @@ impl App {
                         ch = true;
                     }
                     ch |= ui.add(egui::DragValue::new(&mut self.p.synth_seed).range(1..=99999))
-                        .on_hover_text("Variation number: the same number gives the same arrangement").changed();
+                        .on_hover_text("Same number, same arrangement").changed();
                 });
                 ch |= sl(ui, "Source area (× crop)", &mut self.p.synth_source, 1.0..=3.0,
-                    "How much of the photo around the crop to learn from. Bigger = more variety, but blurry or unevenly lit parts get used too.", fresh.synth_source);
+                    "Photo area around the crop to learn from. Bigger = more variety.", fresh.synth_source);
             }
         }
         ch
@@ -658,7 +658,7 @@ impl App {
         });
         widgets::group(ui, "sec_formats", "Formats", formats_dirty, false, None, |ui| {
             let u3m_tip = if self.m.emission_strength > 0.0 {
-                "KeyShot: Library › Materials › Import. U3M has no emission: use the .glb or .mtlx for glow."
+                "KeyShot: Library › Materials › Import. No emission; use .glb or .mtlx."
             } else {
                 "KeyShot: Library › Materials › Import."
             };
@@ -666,8 +666,8 @@ impl App {
             ui.indent("disp", |ui| {
                 ui.add_enabled(self.opt_u3m, egui::Checkbox::new(&mut self.opt_disp, "with displacement"));
             });
-            ui.checkbox(&mut self.opt_png, "PNG texture set").on_hover_text("For KeyShot's Material Graph or any other renderer");
-            ui.checkbox(&mut self.opt_glb, "glTF .glb").on_hover_text("KeyShot: File › Import. Also for other apps.");
+            ui.checkbox(&mut self.opt_png, "PNG texture set").on_hover_text("For KeyShot's Material Graph or any renderer");
+            ui.checkbox(&mut self.opt_glb, "glTF .glb").on_hover_text("KeyShot: File › Import.");
             ui.checkbox(&mut self.opt_mtlx, "MaterialX / OpenPBR (.mtlx)");
         });
     }
@@ -687,7 +687,7 @@ fn knob_ui(ui: &mut egui::Ui, m: &mut Props, k: Knob, label: &str, default: f32)
     if k == Knob::Emission && m.emission_strength > 0.0 {
         ui.horizontal(|ui| {
             ch |= ui.color_edit_button_srgb(&mut m.emission_color).on_hover_text("Glow color").changed();
-            ch |= ui.checkbox(&mut m.emission_textured, "× texture").on_hover_text("Let the base color texture mask the glow").changed();
+            ch |= ui.checkbox(&mut m.emission_textured, "× texture").on_hover_text("Base color texture masks the glow").changed();
         });
     }
     ch

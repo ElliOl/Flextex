@@ -398,11 +398,11 @@ impl Structure {
     }
     pub fn hint(self) -> &'static str {
         match self {
-            Structure::Plain => "Random phases with the photo's spectrum and height distribution. Softest structure.",
-            Structure::Grain => "Fibers run straight along the nearest axis and stay long; growth-ring bands come from the photo's own color across the grain.",
-            Structure::Weave => "The regular part of the weave keeps its shape; yarn irregularity stays random.",
+            Structure::Plain => "Matches the photo's statistics only. Softest.",
+            Structure::Grain => "Long straight fibers; rings come from the photo's color.",
+            Structure::Weave => "Keeps the weave's regular shape.",
             Structure::Cells => "Pebbled cells with narrow grooves between them, at the photo's grain size.",
-            Structure::Flecks => "Chips and specks cover the same share of the surface, with the same contrast, as in the photo.",
+            Structure::Flecks => "Chips cover the same share, at the same contrast.",
         }
     }
 }

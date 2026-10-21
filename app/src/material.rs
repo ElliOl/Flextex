@@ -62,10 +62,10 @@ impl Kind {
     pub fn hint(self) -> &'static str {
         match self {
             Kind::Leather => "Uniform color; the grain is geometry. Satin sheen.",
-            Kind::Fabric => "Weave is directional; yarn color varies. Soft sheen at grazing angles.",
+            Kind::Fabric => "Directional weave, varied yarn color, soft sheen.",
             Kind::Velvet => "Strong rim sheen from the pile; very rough.",
-            Kind::Wood => "Color variation IS the grain; relief is shallow. Optional lacquer coat.",
-            Kind::Stone => "Real color speckle; rough relief unless polished (Polish adds a clear coat).",
+            Kind::Wood => "Color variation is the grain; shallow relief.",
+            Kind::Stone => "Real color speckle; rough unless polished.",
             Kind::Ceramic => "Color body under a glossy glaze (clear coat).",
             Kind::PlasticMatte => "Molded texture, dielectric, satin.",
             Kind::PlasticGloss => "Smooth, glossy dielectric.",
@@ -123,17 +123,17 @@ impl Knob {
     }
     pub fn tip(self) -> &'static str {
         match self {
-            Knob::Metalness => "1 for metals and anodized; 0 for paint and plastic. Part-way for metallic yarn or car-paint flake.",
+            Knob::Metalness => "1 for metals, 0 for paint and plastic.",
             Knob::Specular => "Strength of the reflection on non-metals.",
-            Knob::Ior => "Bends light through see-through materials: 1.5 glass and most plastics, 1.33 water.",
-            Knob::Coat => "Clear layer on top: lacquer, glaze, polish, car-paint clear coat.",
+            Knob::Ior => "Light bending: 1.5 glass and plastic, 1.33 water.",
+            Knob::Coat => "Clear layer on top: lacquer, glaze, clear coat.",
             Knob::CoatRoughness => "0 = mirror-like coat, higher = satin coat.",
             Knob::Sheen => "Soft rim of light from fibers (fabric, velvet).",
             Knob::SheenRoughness => "Lower = tighter, brighter rim.",
             Knob::Transmission => "See-through: glass, clear plastic. The base color tints it.",
             Knob::Subsurface => "Light scatters inside: frosted plastic, wax, paper.",
-            Knob::Scatter => "How far light travels inside before coming back out.",
-            Knob::Emission => "Gives off light. Relative units: 1 is about as bright as a lit white surface.",
+            Knob::Scatter => "How far light travels inside.",
+            Knob::Emission => "Glow. 1 is about as bright as a lit white surface.",
         }
     }
     /// The control only does something once this other property is on.

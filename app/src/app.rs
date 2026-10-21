@@ -775,7 +775,7 @@ impl App {
                 None => self.preview_tex = Some(ctx.load_texture("preview", ci, TextureOptions::LINEAR)),
             }
         }
-        if self.flat_dirty && self.tab == Tab::Photo {
+        if self.flat_dirty && (self.tab == Tab::Photo || (self.wide && self.tab == Tab::Preview)) {
             self.flat_dirty = false;
             if let Some(m) = &self.maps {
                 let imgs = flat_pyramid(m);
@@ -1045,7 +1045,7 @@ impl App {
                     rr |= widgets::slider(ui, &mut self.view.object_mm, 5.0..=1000.0, "mm", tip, Some(View::default().object_mm), true, Some(0));
                 }
                 widgets::divider(ui);
-                widgets::tool_menu(ui, lighting_icon(self.view.lighting), false, "Lighting. Drag on the preview to move the key light; near the edge puts it behind the object.", |ui| {
+                widgets::tool_menu(ui, lighting_icon(self.view.lighting), false, "Lighting. Drag on the preview to move the key light.", |ui| {
                     widgets::menu_title(ui, "Lighting");
                     for l in Lighting::ALL {
                         if widgets::menu_item(ui, lighting_icon(l), l.label(), self.view.lighting == l) {
@@ -1073,7 +1073,7 @@ impl App {
                     1 => widgets::slider(ui, &mut view.light_intensity, 0.1..=4.0, "", "Lights", Some(d.light_intensity), true, Some(2)),
                     _ => widgets::slider(ui, &mut view.env_intensity, 0.0..=4.0, "", "Environment", Some(d.env_intensity), false, Some(2)),
                 };
-                let tip = format!("Level: {name} (preview only). Pick which level the slider sets.");
+                let tip = format!("{name} level (preview only)");
                 if compact {
                     // a small window: the pick and its slider in one menu that stays open while used
                     widgets::tool_panel(ui, icon, false, &tip, |ui| {
@@ -1103,14 +1103,14 @@ impl App {
             if show_photo {
                 widgets::divider(ui);
                 if widgets::tool(ui, icons::CROP, false, self.photo.is_some(),
-                    "Auto crop: the sharpest, most evenly lit square. Drag the square to move it, a corner to resize it.").clicked() {
+                    "Auto crop: the sharpest, most evenly lit square").clicked() {
                     self.worker.send(Req::AutoCrop { full: self.p.full_crop() });
                 }
-                if widgets::tool(ui, icons::GRID_2X2, self.flat_edges, true, "Grid lines where the texture repeats, on the tiling preview").clicked() {
+                if widgets::tool(ui, icons::GRID_2X2, self.flat_edges, true, "Grid lines where the texture repeats").clicked() {
                     self.flat_edges = !self.flat_edges;
                 }
                 if self.p.color.is_none() && widgets::tool(ui, icons::PIPETTE, self.picking_wb, true,
-                    "White point: click something on the photo that should be white or gray").clicked() {
+                    "White point: click something white or gray").clicked() {
                     self.picking_wb = !self.picking_wb;
                     if self.picking_wb && !self.wide {
                         self.tab = Tab::Photo;
@@ -1160,8 +1160,9 @@ impl App {
     /// Open a photo / a multi-light capture: side by side under the title, the panel's width.
     fn open_buttons(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            let w = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
-            if widgets::soft_wide(ui, w, &format!("{}  Open photo", icons::CAMERA), "Open a photo of the material (or drop one on the window)").clicked() {
+            // end where the section rules do: the scrollbar lane (12 pt) stays clear
+            let w = (ui.available_width() - 12.0 - ui.spacing().item_spacing.x) / 2.0;
+            if widgets::soft_wide(ui, w, &format!("{}  Open photo", icons::CAMERA), "Open a photo of the material, or drop one here").clicked() {
                 self.open_dialog();
             }
             if widgets::soft_wide(ui, w, &format!("{}  Multi-light", icons::IMAGES),
@@ -1246,7 +1247,7 @@ impl App {
             return false;
         }
         let (kind, why) = (g.kind, g.why.clone());
-        let tip = format!("Guessed from the photo: {why}. Confidence {:.0}%.", g.confidence * 100.0);
+        let tip = format!("Guessed from the photo: {why} ({:.0}%)", g.confidence * 100.0);
         let col = crate::theme::of(ui).accent(11);
         let mut take = false;
         ui.horizontal(|ui| {
@@ -1398,8 +1399,7 @@ impl App {
         let area = ui.available_rect_before_wrap();
         let gap = 18.0;
         let label_h = 58.0;
-        let right_w = ((area.width() - gap) * 0.45).min(area.height() - label_h).max(160.0);
-        let left_w = area.width() - gap - right_w;
+        let left_w = (area.width() - gap) * 0.55;
         let (tw, th) = (ph.w as f32, ph.h as f32);
         let s = (left_w / tw).min((area.height() - 8.0) / th);
         let rect = Rect::from_min_size(area.min, Vec2::new(tw * s, th * s));
@@ -1516,7 +1516,11 @@ impl App {
 
         // flat swatch: scroll / pinch to zoom (up to 6 x 6 copies, down to 4 screen px per map
         // pixel), drag to move, double-click to fit
-        let sw = Rect::from_min_size(Pos2::new(area.min.x + left_w + gap, area.min.y), Vec2::splat(right_w));
+        // it takes all the room the photo leaves, so a wider window shows more copies side by side
+        let sw_x = rect.right() + gap;
+        let sw_w = (area.right() - sw_x).max(160.0);
+        let sw = Rect::from_min_size(Pos2::new(sw_x, area.min.y), Vec2::new(sw_w, (area.height() - label_h).min(sw_w).max(160.0)));
+        let aspect = sw.height() / sw.width(); // the view is `zoom` copies wide and `zoom * aspect` tall
         self.flat_sw_w = sw.width();
         match &self.flat_tex {
             Some(ft) => {
@@ -1532,9 +1536,9 @@ impl App {
                 } else {
                     format!("Showing {:.0}% of the preview map's resolution ({} px).", px_per_texel * 100.0, ft.n)
                 };
-                let wrap = if self.p.synthesized() { " Shown 2 × 2 at fit so you can check that its edges wrap." } else { "" };
+                let wrap = if self.p.synthesized() { " Shown 2 × 2 to check the edges wrap." } else { "" };
                 let resp = ui.interact(sw, egui::Id::unique("flat_swatch"), Sense::click_and_drag())
-                    .on_hover_text(format!("Scroll or pinch to zoom, drag to move, double-click to fit.{wrap}\n{detail} Exports are made at the resolution chosen under Export."));
+                    .on_hover_text(format!("Scroll to zoom, drag to move, double-click to fit.{wrap}\n{detail}"));
                 if resp.hovered() {
                     let (scroll, pinch) = ui.input(|i| (i.smooth_scroll_delta.y, i.zoom_delta()));
                     let factor = pinch * (scroll * 0.003).exp();
@@ -1567,26 +1571,26 @@ impl App {
                 let texels_per_px = ft.n as f32 * zoom / (sw.width() * ppp);
                 let lvl = (texels_per_px.max(1.0).log2().floor() as usize).min(ft.levels.len() - 1);
                 let p = ui.painter_at(sw);
-                p.image(ft.levels[lvl].id(), sw, Rect::from_min_size(pan.to_pos2(), Vec2::splat(zoom)), Color32::WHITE);
+                p.image(ft.levels[lvl].id(), sw, Rect::from_min_size(pan.to_pos2(), Vec2::new(zoom, zoom * aspect)), Color32::WHITE);
                 if self.flat_edges {
                     let col = Color32::from_rgba_unmultiplied(255, 255, 255, 110);
                     for k in (pan.x.floor() as i32 + 1)..=((pan.x + zoom).ceil() as i32 - 1) {
                         let x = sw.left() + (k as f32 - pan.x) / zoom * sw.width();
                         p.line_segment([Pos2::new(x, sw.top()), Pos2::new(x, sw.bottom())], Stroke::new(1.0, col));
                     }
-                    for k in (pan.y.floor() as i32 + 1)..=((pan.y + zoom).ceil() as i32 - 1) {
-                        let y = sw.top() + (k as f32 - pan.y) / zoom * sw.height();
+                    for k in (pan.y.floor() as i32 + 1)..=((pan.y + zoom * aspect).ceil() as i32 - 1) {
+                        let y = sw.top() + (k as f32 - pan.y) / zoom * sw.width();
                         p.line_segment([Pos2::new(sw.left(), y), Pos2::new(sw.right(), y)], Stroke::new(1.0, col));
                     }
                 }
                 // zoom presets, top right of the swatch
-                let centre = pan + Vec2::splat(zoom / 2.0);
-                let set = |z: f32| Some((z, centre - Vec2::splat(z / 2.0)));
+                let centre = pan + Vec2::new(zoom, zoom * aspect) / 2.0;
+                let set = |z: f32| Some((z, centre - Vec2::new(z, z * aspect) / 2.0));
                 let mut new_view = None;
                 let bw = 64.0;
                 let mut br = Rect::from_min_size(Pos2::new(sw.right() - 3.0 * (bw + 4.0), sw.top() + 6.0), Vec2::new(bw, 22.0));
                 if ui.put(br, egui::Button::new(format!("{}  6 × 6", icons::ZOOM_OUT)).small())
-                    .on_hover_text("Zoom out to 6 × 6 copies: repeats and tiling artifacts show up").clicked() {
+                    .on_hover_text("Zoom out to 6 × 6 copies to spot repeats").clicked() {
                     new_view = Some(set(6.0));
                 }
                 br = br.translate(Vec2::new(bw + 4.0, 0.0));
@@ -1596,7 +1600,7 @@ impl App {
                 }
                 br = br.translate(Vec2::new(bw + 4.0, 0.0));
                 if ui.put(br, egui::Button::new(format!("{}  1:1", icons::ZOOM_IN)).small())
-                    .on_hover_text("One map pixel per screen pixel: the full detail of the texture").clicked() {
+                    .on_hover_text("One map pixel per screen pixel").clicked() {
                     new_view = Some(set(one_to_one.clamp(zmin, zmax)));
                 }
                 if let Some(v) = new_view {
@@ -1617,7 +1621,7 @@ impl App {
                 let text = if zoom < 0.95 {
                     format!("{what}, {:.0}% of one copy", zoom * 100.0)
                 } else {
-                    format!("{what}, {z} × {z}")
+                    format!("{what}, {z} × {}", trim_num((zoom * aspect * 10.0).round() / 10.0))
                 };
                 let ty = sw.bottom() + 8.0;
                 p.text(Pos2::new(sw.left(), ty), egui::Align2::LEFT_TOP, text, egui::FontId::proportional(13.0), ui.visuals().text_color());
@@ -1725,12 +1729,10 @@ fn ps_badge(ui: &mut egui::Ui, ps: &PsInfo) -> egui::Response {
     // amber is light: dark text on it, white on the others
     let text_col = if col == pal.warn { Color32::from_gray(20) } else { pal.on_solid };
     let tip = format!(
-        "Normals and colour measured from the photos (photometric stereo).\n\
-         Fit residual = how far the photos are from one colour + one surface tilt per pixel (relative RMS).\n\
-         Under ~6% is a good capture. Higher means a light direction is off, the camera moved, or the surface is glossy.\n\
-         {:.1}% of samples were dropped as shadow, highlight or clipped.{}",
+        "Fit residual: how far the photos are from one color and tilt per pixel. Under ~6% is a good capture.\n\
+         {:.1}% of samples dropped as shadow or highlight.{}",
         ps.rejected * 100.0,
-        if ps.residual.is_none() { "\nWith exactly 3 photos the fit is always exact, so there is nothing to check: add a 4th." } else { "" });
+        if ps.residual.is_none() { "\nExact with 3 photos, so nothing to check: add a 4th." } else { "" });
     ui.add(egui::Button::new(egui::RichText::new(text).color(text_col).small().strong()).fill(col).sense(Sense::hover()))
         .on_hover_text(tip)
 }
@@ -1746,7 +1748,7 @@ impl App {
                 self.info.match_corr, ps.measured_depth_mm, self.info.period_px));
             if ps.measured_depth_mm > 0.0 && (self.m.depth_mm - ps.measured_depth_mm).abs() > 0.002 {
                 if widgets::soft(ui, &format!("Use measured depth ({:.3} mm)", ps.measured_depth_mm),
-                    "Relief measured from the photos. Depends on the scale (grain size / crop width) and on the light heights being right.")
+                    "Relief measured from the photos.")
                     .clicked()
                 {
                     self.m.depth_mm = ps.measured_depth_mm.clamp(0.005, 5.0);
@@ -1755,7 +1757,7 @@ impl App {
             }
         }
         ui.horizontal(|ui| {
-            let tip = "Elevation of the lamp above the surface, for photos without an override. 45° = lamp as high as it is far away. Changes the recovered shape and the measured depth; Depth (mm) sets the final bump strength.";
+            let tip = "Lamp elevation above the surface, for photos without an override. 45° = as high as it is far.";
             let r = ui.add(egui::Slider::new(&mut self.p.ps_elev, 10.0..=80.0).suffix("°")).on_hover_text(tip);
             ui.label("Light height").on_hover_text(tip);
             pr |= r.drag_stopped() || (r.changed() && !r.dragged());
@@ -1814,7 +1816,7 @@ impl App {
                     if let Some(l) = &mut self.p.shot_lights[i] {
                         // rerun only when a drag ends: the solve reprocesses every photo
                         let r1 = ui.add(egui::Slider::new(&mut l[0], 0.0..=360.0).suffix("°").text("from"))
-                            .on_hover_text("0° = light from the right, 90° = from the bottom of the photo");
+                            .on_hover_text("0° = right, 90° = bottom of the photo");
                         let r2 = ui.add(egui::Slider::new(&mut l[1], 10.0..=80.0).suffix("°").text("height"));
                         pr |= r1.drag_stopped() || r2.drag_stopped() || (r1.changed() && !r1.dragged()) || (r2.changed() && !r2.dragged());
                     }
