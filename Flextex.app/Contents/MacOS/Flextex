@@ -1,6 +1,12 @@
 #!/bin/bash
 # Flextex launcher: rebuilds the app if its source changed, then starts it.
 # Lives in Flextex.app next to the app/ folder; move them together.
+
+# macOS can start a script app under Rosetta on Apple Silicon; the build tools are arm64-only
+# there (xcrun fails to load), so come back as native arm64 first
+if [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ]; then
+  exec arch -arm64 /bin/bash "$0" "$@"
+fi
 export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin:$PATH"
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
 APP="$ROOT/app"

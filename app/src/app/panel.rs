@@ -494,15 +494,16 @@ impl App {
         if from_photo {
             widgets::group(ui, "grade_recolor", "Recolor", recolor_edited(g), false, None, |ui| {
                 ch |= sl(ui, "Amount", &mut g.colorize, 0.0..=1.0, "Replace the color with one hue, keeping detail", 0.0);
-                if g.colorize > 0.0 {
-                    ch |= hue_slider(ui, &mut g.colorize_hue, g.colorize_sat, "Hue", Grade::default().colorize_hue);
-                    ch |= sl(ui, "Saturation", &mut g.colorize_sat, 0.0..=1.0, "", Grade::default().colorize_sat);
-                }
+                // shown at amount 0 too, so it's clear what the amount blends toward
+                ch |= hue_slider(ui, &mut g.colorize_hue, g.colorize_sat, "Hue", Grade::default().colorize_hue);
+                ch |= sl(ui, "Saturation", &mut g.colorize_sat, 0.0..=1.0, "", Grade::default().colorize_sat);
             });
         }
 
-        ch |= sl(ui, "Blur", &mut g.blur_px, 0.0..=24.0, "Softens color noise (px at 2K). Stays seamless.", 0.0);
-        ch |= sl(ui, "Sharpen", &mut g.sharpen, 0.0..=2.0, "", 0.0);
+        widgets::group(ui, "grade_detail", "Detail", g.blur_px > 0.0 || g.sharpen > 0.0, false, None, |ui| {
+            ch |= sl(ui, "Blur", &mut g.blur_px, 0.0..=24.0, "Softens color noise (px at 2K). Stays seamless.", 0.0);
+            ch |= sl(ui, "Sharpen", &mut g.sharpen, 0.0..=2.0, "", 0.0);
+        });
         ch
     }
 
